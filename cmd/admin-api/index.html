@@ -138,12 +138,73 @@
       word-break: break-all;
       color: #1e293b;
     }
-    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.875rem; }
-    th { padding: 0.75rem; border-bottom: 1px solid var(--border); color: var(--text-muted); font-weight: 600; }
-    td { padding: 0.75rem; border-bottom: 1px solid #f1f5f9; }
-    tr:last-child td { border-bottom: none; }
-    .log-box {
+    a.btn-download, button.btn-preview {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 500;
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.25rem;
+      background: rgba(37, 99, 235, 0.08);
+      border: none;
+      cursor: pointer;
+      font-size: 0.8125rem;
+      display: inline-flex;
+      align-items: center;
+    }
+    a.btn-download:hover, button.btn-preview:hover { text-decoration: underline; background: rgba(37, 99, 235, 0.15); }
+    
+    /* Modal for Log Preview */
+    .modal-backdrop {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(15, 23, 42, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 50;
+    }
+    .modal-box {
+      background: #ffffff;
+      border-radius: 0.5rem;
+      width: 100%;
+      max-width: 800px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+      border: 1px solid var(--border);
+    }
+    .modal-header {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-title { font-size: 1rem; font-weight: 600; font-family: var(--font-mono); }
+    .modal-body { padding: 1rem 1.25rem; overflow-y: auto; flex: 1; }
+    .modal-pre {
       background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 0.375rem;
+      padding: 0.75rem;
+      color: #1e293b;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+      min-height: 250px;
+      max-height: 60vh;
+      overflow-y: auto;
+    }
+    .modal-footer {
+      padding: 0.75rem 1.25rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+    }
       border: 1px solid var(--border);
       border-radius: 0.375rem;
       padding: 0.75rem;
@@ -267,13 +328,51 @@
         </table>
       </div>
     </div>
+    <div class="card">
+      <div class="card-title">
+        <span>Database Backup Log Files (/firebird/backups)</span>
+        <button class="btn-secondary" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;" onclick="loadLogFiles()">Refresh</button>
+      </div>
+      <div style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Log Filename</th>
+              <th>Size</th>
+              <th>Modified</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="logFilesList">
+            <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading log files...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
 
     <div class="card">
       <div class="card-title">
-        <span>Execution Logs (/var/log/firebird-backup.log)</span>
+        <span>Main Service Log (/var/log/firebird-backup.log)</span>
         <button class="btn-secondary" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;" onclick="loadLogs()">Refresh Log</button>
       </div>
       <pre class="log-box" id="logsBox">Loading logs...</pre>
+    </div>
+  </div>
+
+  <!-- Log Preview Modal -->
+  <div id="logPreviewModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span class="modal-title" id="previewModalTitle">filename.log</span>
+        <button class="btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;" onclick="closeLogModal()">✕ Close</button>
+      </div>
+      <div class="modal-body">
+        <pre class="modal-pre" id="previewModalContent">Loading log content...</pre>
+      </div>
+      <div class="modal-footer">
+        <a id="previewModalDownload" class="btn-download" href="#" download>Download Log</a>
+        <button class="btn-secondary" onclick="closeLogModal()">Close</button>
+      </div>
     </div>
   </div>
 
@@ -423,6 +522,65 @@
       } catch (err) {
         console.error('Failed to load logs:', err);
       }
+    async function loadLogFiles() {
+      try {
+        const res = await fetch('/api/logs/files');
+        if (res.status === 401) {
+          checkAuth();
+          return;
+        }
+        if (!res.ok) return;
+        const files = await res.json();
+        const tbody = document.getElementById('logFilesList');
+        if (!files || files.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No log files found</td></tr>';
+          return;
+        }
+        tbody.innerHTML = files.map(f => `
+          <tr>
+            <td style="font-family: var(--font-mono); font-weight: 500;">${f.name}</td>
+            <td>${formatBytes(f.size)}</td>
+            <td>${new Date(f.mod_time).toLocaleString()}</td>
+            <td>
+              <div style="display: flex; gap: 0.4rem; align-items: center;">
+                <button class="btn-preview" onclick="previewLog('${encodeURIComponent(f.name)}')">👁️ Preview</button>
+                <a class="btn-download" href="/api/logs/${encodeURIComponent(f.name)}?download=1" download>Download</a>
+              </div>
+            </td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        console.error('Failed to load log files:', err);
+      }
+    }
+
+    async function previewLog(filename) {
+      const modal = document.getElementById('logPreviewModal');
+      const title = document.getElementById('previewModalTitle');
+      const content = document.getElementById('previewModalContent');
+      const dlBtn = document.getElementById('previewModalDownload');
+      const decoded = decodeURIComponent(filename);
+
+      title.textContent = decoded;
+      content.textContent = 'Loading log content...';
+      dlBtn.href = `/api/logs/${filename}?download=1`;
+      modal.style.display = 'flex';
+
+      try {
+        const res = await fetch(`/api/logs/${filename}`);
+        if (!res.ok) {
+          content.textContent = 'Failed to load log: ' + res.statusText;
+          return;
+        }
+        const text = await res.text();
+        content.textContent = text || '(Log is empty)';
+      } catch (err) {
+        content.textContent = 'Failed to fetch log: ' + err.message;
+      }
+    }
+
+    function closeLogModal() {
+      document.getElementById('logPreviewModal').style.display = 'none';
     }
 
     async function triggerBackup() {
@@ -457,9 +615,9 @@
     function refreshAll() {
       loadStatus();
       loadBackups();
+      loadLogFiles();
       loadLogs();
     }
-
     checkAuth();
     setInterval(() => {
       if (autoRefreshCb.checked && document.getElementById('dashboardView').style.display !== 'none') {

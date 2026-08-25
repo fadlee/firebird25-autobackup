@@ -431,36 +431,97 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	subpath := strings.TrimPrefix(r.URL.Path, "/api/logs")
+	subpath = strings.TrimPrefix(subpath, "/")
+
+	// If subpath is empty or "/api/logs", return the main execution log (/var/log/firebird-backup.log)
+	if subpath == "" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		f, err := os.Open(logFile)
+		if err != nil {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		defer f.Close()
+
+		fi, err := f.Stat()
+		if err != nil {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		size := fi.Size()
+		limit := s.cfg.MaxLogBytes
+		offset := int64(0)
+		if size > limit {
+			offset = size - limit
+		}
+		if offset > 0 {
+			if _, err := f.Seek(offset, io.SeekStart); err != nil {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+		}
+		_, _ = io.Copy(w, f)
+		return
+	}
+
+	// If "/api/logs/files", return list of .log files under /firebird/backups
+	if subpath == "files" {
+		entries, err := os.ReadDir(backupDir)
+		if err != nil && !os.IsNotExist(err) {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "unable to read logs"})
+			return
+		}
+		var files []BackupFile
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if strings.HasSuffix(name, ".log") {
+				info, err := e.Info()
+				if err == nil {
+					files = append(files, BackupFile{
+						Name:       name,
+						Size:       info.Size(),
+						ModTime:    info.ModTime(),
+						Compressed: false,
+					})
+				}
+			}
+		}
+		sort.Slice(files, func(i, j int) bool {
+			return files[i].ModTime.After(files[j].ModTime)
+		})
+		if files == nil {
+			files = []BackupFile{}
+		}
+		writeJSON(w, http.StatusOK, files)
+		return
+	}
+
+	// If "/api/logs/<filename>", serve specific backup log
+	base := filepath.Base(subpath)
+	if base != subpath || strings.Contains(subpath, "..") || !strings.HasSuffix(base, ".log") {
+		http.Error(w, "invalid log filename", http.StatusBadRequest)
+		return
+	}
+
+	target := filepath.Join(backupDir, base)
+	info, err := os.Stat(target)
+	if err != nil || info.IsDir() {
+		http.Error(w, "log file not found", http.StatusNotFound)
+		return
+	}
+
+	// If query param ?download=1, send as attachment, otherwise serve as text/plain for in-browser preview
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, base))
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	f, err := os.Open(logFile)
-	if err != nil {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	defer f.Close()
-
-	fi, err := f.Stat()
-	if err != nil {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	size := fi.Size()
-	limit := s.cfg.MaxLogBytes
-	offset := int64(0)
-	if size > limit {
-		offset = size - limit
-	}
-
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, f)
+	http.ServeFile(w, r, target)
 }
-
 func (s *Server) handleTriggerBackup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
@@ -648,7 +709,7 @@ func main() {
 	mux.HandleFunc("/api/backups", srv.handleBackups)
 	mux.HandleFunc("/api/backups/", srv.handleBackupDownload)
 	mux.HandleFunc("/api/logs", srv.handleLogs)
-	mux.HandleFunc("/api/backup", srv.handleTriggerBackup)
+	mux.HandleFunc("/api/logs/", srv.handleLogs)
 	mux.HandleFunc("/api/backup/", srv.handleJobStatus)
 
 	addr := ":" + port
