@@ -36,11 +36,11 @@ cron
 # --- Jalankan Admin API jika diaktifkan ---------------------------------------
 API_PID=""
 if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
-    if [ -z "${BACKUP_API_TOKEN:-}" ]; then
-        log "GAGAL: BACKUP_API_TOKEN wajib diisi saat BACKUP_API_ENABLED=true"
+    if [ -z "${BACKUP_API_PASSWORD:-}" ] && [ -z "${BACKUP_API_TOKEN:-}" ]; then
+        log "GAGAL: BACKUP_API_PASSWORD atau BACKUP_API_TOKEN wajib diisi saat BACKUP_API_ENABLED=true"
         exit 1
     fi
-    log "Menjalankan Admin API pada port ${BACKUP_API_PORT:-8080}"
+    log "Menjalankan Admin API pada port ${BACKUP_API_PORT:-8080} (User: ${BACKUP_API_USER:-admin})"
     /usr/local/bin/admin-api &
     API_PID=$!
 fi

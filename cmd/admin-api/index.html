@@ -54,6 +54,7 @@
       border: 1px solid var(--border);
       border-radius: 0.5rem;
       padding: 1.25rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
     .card-title {
       font-size: 0.9rem;
@@ -71,10 +72,11 @@
       gap: 0.75rem;
       align-items: center;
       flex-wrap: wrap;
+      justify-content: space-between;
     }
-    .input-group { display: flex; align-items: center; gap: 0.5rem; flex: 1; min-width: 260px; }
+    .user-info { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; font-weight: 500; }
     input[type="password"], input[type="text"] {
-      background: var(--bg);
+      background: #ffffff;
       border: 1px solid var(--border);
       color: var(--text);
       padding: 0.5rem 0.75rem;
@@ -102,6 +104,8 @@
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-secondary { background: #e2e8f0; color: #334155; }
     .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+    .btn-danger { background: #ef4444; }
+    .btn-danger:hover:not(:disabled) { background: #dc2626; }
     .status-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -136,27 +140,63 @@
       font-weight: 500;
       padding: 0.25rem 0.5rem;
       border-radius: 0.25rem;
-      background: rgba(59, 130, 246, 0.1);
+      background: rgba(37, 99, 235, 0.08);
     }
-    a.btn-download:hover { text-decoration: underline; background: rgba(59, 130, 246, 0.2); }
+    a.btn-download:hover { text-decoration: underline; background: rgba(37, 99, 235, 0.15); }
+    
+    /* Login Modal / Container */
+    .login-container {
+      max-width: 380px;
+      margin: 4rem auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
   </style>
 </head>
 <body>
-  <div class="container">
+  <!-- Login Screen -->
+  <div id="loginView" class="login-container" style="display: none;">
+    <div class="card">
+      <h2 style="font-size: 1.15rem; margin-bottom: 1.25rem; text-align: center;">🔥 Firebird Backup Admin</h2>
+      <form onsubmit="handleLogin(event)" style="display: flex; flex-direction: column; gap: 0.85rem;">
+        <div>
+          <label style="font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">Username</label>
+          <input type="text" id="loginUser" required placeholder="admin" style="margin-top: 0.25rem;" />
+        </div>
+        <div>
+          <label style="font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">Password</label>
+          <input type="password" id="loginPass" required placeholder="Password" style="margin-top: 0.25rem;" />
+        </div>
+        <div id="loginError" style="color: var(--danger); font-size: 0.8rem; display: none;"></div>
+        <button type="submit" style="justify-content: center; margin-top: 0.5rem;">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Dashboard Screen -->
+  <div id="dashboardView" class="container" style="display: none;">
     <header>
       <h1>🔥 Firebird 2.5 Auto-Backup</h1>
-      <div id="statusBadge" class="badge badge-idle">● IDLE / READY</div>
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <div id="statusBadge" class="badge badge-idle">● IDLE / READY</div>
+        <div class="user-info">
+          <span id="displayUser" style="color: var(--text-muted);"></span>
+          <button class="btn-secondary" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;" onclick="handleLogout()">Sign Out</button>
+        </div>
+      </div>
     </header>
 
     <div class="card">
       <div class="toolbar">
-        <div class="input-group">
-          <input type="password" id="tokenInput" placeholder="Enter API Bearer Token..." />
+        <div style="display: flex; align-items: center; gap: 0.75rem;">
+          <label style="font-size: 0.85rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.35rem; cursor: pointer;">
+            <input type="checkbox" id="autoRefresh" checked> Auto-refresh (5s)
+          </label>
         </div>
-        <label style="font-size: 0.85rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.35rem; cursor: pointer;">
-          <input type="checkbox" id="autoRefresh" checked> Auto-refresh (5s)
-        </label>
-        <button id="btnBackup" onclick="triggerBackup()">⚡ Trigger Backup</button>
+        <div>
+          <button id="btnBackup" onclick="triggerBackup()">⚡ Trigger Backup</button>
+        </div>
       </div>
     </div>
 
@@ -214,10 +254,7 @@
   </div>
 
   <script>
-    const tokenInput = document.getElementById('tokenInput');
     const autoRefreshCb = document.getElementById('autoRefresh');
-    tokenInput.value = localStorage.getItem('fb_backup_token') || '';
-    tokenInput.addEventListener('input', () => localStorage.setItem('fb_backup_token', tokenInput.value));
 
     function formatBytes(bytes) {
       if (bytes === 0) return '0 B';
@@ -225,6 +262,58 @@
       const sizes = ['B', 'KB', 'MB', 'GB'];
       const i = Math.floor(Math.log(bytes) / Math.log(k));
       return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    async function checkAuth() {
+      try {
+        const res = await fetch('/api/auth/status');
+        const data = await res.json();
+        if (data.authenticated) {
+          document.getElementById('loginView').style.display = 'none';
+          document.getElementById('dashboardView').style.display = 'flex';
+          document.getElementById('displayUser').textContent = '👤 ' + data.username;
+          refreshAll();
+        } else {
+          document.getElementById('loginView').style.display = 'flex';
+          document.getElementById('dashboardView').style.display = 'none';
+        }
+      } catch (err) {
+        console.error('Failed to check auth:', err);
+      }
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const user = document.getElementById('loginUser').value.trim();
+      const pass = document.getElementById('loginPass').value;
+      const errBox = document.getElementById('loginError');
+      errBox.style.display = 'none';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: user, password: pass })
+        });
+        if (res.ok) {
+          checkAuth();
+        } else {
+          const data = await res.json().catch(() => ({}));
+          errBox.textContent = data.error || 'Invalid credentials';
+          errBox.style.display = 'block';
+        }
+      } catch (err) {
+        errBox.textContent = 'Login request failed: ' + err.message;
+        errBox.style.display = 'block';
+      }
+    }
+
+    async function handleLogout() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      } finally {
+        checkAuth();
+      }
     }
 
     async function loadStatus() {
@@ -267,6 +356,10 @@
     async function loadBackups() {
       try {
         const res = await fetch('/api/backups');
+        if (res.status === 401) {
+          checkAuth();
+          return;
+        }
         if (!res.ok) return;
         const files = await res.json();
         const tbody = document.getElementById('backupsList');
@@ -290,6 +383,10 @@
     async function loadLogs() {
       try {
         const res = await fetch('/api/logs');
+        if (res.status === 401) {
+          checkAuth();
+          return;
+        }
         if (!res.ok) return;
         const text = await res.text();
         const box = document.getElementById('logsBox');
@@ -301,29 +398,20 @@
     }
 
     async function triggerBackup() {
-      const token = tokenInput.value.trim();
-      if (!token) {
-        alert('Please enter your API Bearer Token first.');
-        tokenInput.focus();
-        return;
-      }
       try {
         const btn = document.getElementById('btnBackup');
         btn.disabled = true;
         const res = await fetch('/api/backup', {
           method: 'POST',
-          headers: {
-            'Authorization': 'Bearer ' + token,
-            'Content-Type': 'application/json'
-          }
+          headers: { 'Content-Type': 'application/json' }
         });
         if (res.status === 202) {
           const data = await res.json();
           alert('Backup started successfully (Job: ' + data.job_id + ')');
           refreshAll();
         } else if (res.status === 401) {
-          alert('Unauthorized: Invalid API Token');
-          btn.disabled = false;
+          alert('Unauthorized: Please sign in again.');
+          checkAuth();
         } else if (res.status === 409) {
           alert('Conflict: Another backup is already running');
           refreshAll();
@@ -344,9 +432,11 @@
       loadLogs();
     }
 
-    refreshAll();
+    checkAuth();
     setInterval(() => {
-      if (autoRefreshCb.checked) refreshAll();
+      if (autoRefreshCb.checked && document.getElementById('dashboardView').style.display !== 'none') {
+        refreshAll();
+      }
     }, 5000);
   </script>
 </body>

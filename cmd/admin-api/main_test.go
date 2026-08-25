@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,8 @@ func TestAdminAPI(t *testing.T) {
 
 	cfg := Config{
 		Port:        "8080",
+		Username:    "admin",
+		Password:    "password123",
 		Token:       "secret123",
 		MaxLogBytes: 65536,
 	}
@@ -53,22 +56,64 @@ func TestAdminAPI(t *testing.T) {
 		}
 	})
 
-	t.Run("AuthCheck", func(t *testing.T) {
-		// No auth
-		req := httptest.NewRequest(http.MethodPost, "/api/backup", nil)
+	t.Run("LoginAndSessionAuth", func(t *testing.T) {
+		// 1. Bad login
+		badBody := bytes.NewBufferString(`{"username":"admin","password":"wrong"}`)
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", badBody)
 		rec := httptest.NewRecorder()
-		s.handleTriggerBackup(rec, req)
+		s.handleLogin(rec, req)
 		if rec.Code != http.StatusUnauthorized {
-			t.Fatalf("expected 401, got %d", rec.Code)
+			t.Fatalf("expected 401 on bad login, got %d", rec.Code)
 		}
 
-		// Wrong token
+		// 2. Successful login
+		goodBody := bytes.NewBufferString(`{"username":"admin","password":"password123"}`)
+		req = httptest.NewRequest(http.MethodPost, "/api/auth/login", goodBody)
+		rec = httptest.NewRecorder()
+		s.handleLogin(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on good login, got %d", rec.Code)
+		}
+
+		// Check cookie set
+		cookies := rec.Result().Cookies()
+		var sessionCookie *http.Cookie
+		for _, c := range cookies {
+			if c.Name == sessionCookieName {
+				sessionCookie = c
+				break
+			}
+		}
+		if sessionCookie == nil || sessionCookie.Value == "" {
+			t.Fatalf("expected session cookie to be set")
+		}
+
+		// 3. Check auth status with cookie
+		req = httptest.NewRequest(http.MethodGet, "/api/auth/status", nil)
+		req.AddCookie(sessionCookie)
+		rec = httptest.NewRecorder()
+		s.handleAuthStatus(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"authenticated":true`) {
+			t.Fatalf("expected authenticated:true with valid cookie")
+		}
+
+		// 4. Trigger backup with session cookie (no token needed!)
 		req = httptest.NewRequest(http.MethodPost, "/api/backup", nil)
-		req.Header.Set("Authorization", "Bearer wrongtoken")
+		req.AddCookie(sessionCookie)
 		rec = httptest.NewRecorder()
 		s.handleTriggerBackup(rec, req)
-		if rec.Code != http.StatusUnauthorized {
-			t.Fatalf("expected 401, got %d", rec.Code)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("expected 202 accepted with valid session cookie, got %d", rec.Code)
+		}
+	})
+
+	t.Run("TokenAuthFallback", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/backup", nil)
+		req.Header.Set("Authorization", "Bearer secret123")
+		rec := httptest.NewRecorder()
+		s.handleTriggerBackup(rec, req)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("expected 202 accepted with valid token, got %d", rec.Code)
 		}
 	})
 }

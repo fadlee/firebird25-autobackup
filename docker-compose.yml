@@ -20,7 +20,9 @@ services:
       # Web Admin UI / API:
       BACKUP_API_ENABLED: "false"                 # ubah "true" untuk menyalakan Web UI & API
       BACKUP_API_PORT: "8080"
-      BACKUP_API_TOKEN: ""                        # wajib diisi jika BACKUP_API_ENABLED=true
+      BACKUP_API_USER: "admin"                    # username untuk login Web UI
+      BACKUP_API_PASSWORD: ""                     # password untuk login Web UI
+      BACKUP_API_TOKEN: ""                        # opsional: Bearer token untuk REST API client
     volumes:
       - firebird_data:/firebird
 

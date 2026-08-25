@@ -1,8 +1,10 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,27 +27,32 @@ var indexHTML []byte
 const (
 	defaultPort       = "8080"
 	defaultMaxLog     = 65536
+	defaultUsername   = "admin"
 	dataDir           = "/firebird/data"
 	backupDir         = "/firebird/backups"
 	logFile           = "/var/log/firebird-backup.log"
 	lockFile          = "/var/run/firebird-backup.lock"
 	backupScript      = "/usr/local/bin/backup.sh"
 	maxJobHistory     = 50
+	sessionCookieName = "fb_session"
+	sessionDuration   = 24 * time.Hour
 )
 
 type Config struct {
 	Port        string
+	Username    string
+	Password    string
 	Token       string
 	MaxLogBytes int64
 }
 
 type Job struct {
-	JobID      string    `json:"job_id"`
-	Status     string    `json:"status"` // queued, running, success, failed
-	StartedAt  time.Time `json:"started_at"`
+	JobID      string     `json:"job_id"`
+	Status     string     `json:"status"` // queued, running, success, failed
+	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
-	ExitCode   *int      `json:"exit_code"`
-	Database   string    `json:"database,omitempty"`
+	ExitCode   *int       `json:"exit_code"`
+	Database   string     `json:"database,omitempty"`
 }
 
 type BackupFile struct {
@@ -66,20 +73,28 @@ type StatusResponse struct {
 	Status        string          `json:"status"`
 	BackupRunning bool            `json:"backup_running"`
 	LastBackup    *LastBackupInfo `json:"last_backup"`
+	User          string          `json:"user,omitempty"`
+}
+
+type Session struct {
+	Username  string
+	ExpiresAt time.Time
 }
 
 type Server struct {
-	cfg  Config
-	mu   sync.RWMutex
-	jobs map[string]*Job
-	seq  []string // ring buffer for job ids
+	cfg      Config
+	mu       sync.RWMutex
+	jobs     map[string]*Job
+	seq      []string // ring buffer for job ids
+	sessions map[string]Session
 }
 
 func newServer(cfg Config) *Server {
 	return &Server{
-		cfg:  cfg,
-		jobs: make(map[string]*Job),
-		seq:  make([]string, 0, maxJobHistory),
+		cfg:      cfg,
+		jobs:     make(map[string]*Job),
+		seq:      make([]string, 0, maxJobHistory),
+		sessions: make(map[string]Session),
 	}
 }
 
@@ -101,22 +116,143 @@ func isBackupRunning() bool {
 	return true
 }
 
+func generateToken(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 func (s *Server) checkAuth(r *http.Request) bool {
-	if s.cfg.Token == "" {
-		return false
+	// 1. Check Session Cookie
+	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
+		s.mu.RLock()
+		sess, ok := s.sessions[cookie.Value]
+		s.mu.RUnlock()
+		if ok && time.Now().Before(sess.ExpiresAt) {
+			return true
+		}
 	}
+
+	// 2. Check Bearer Token (if configured)
 	authHeader := r.Header.Get("Authorization")
-	if !strings.HasPrefix(authHeader, "Bearer ") {
-		return false
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		token := strings.TrimPrefix(authHeader, "Bearer ")
+		if s.cfg.Token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.Token)) == 1 {
+			return true
+		}
 	}
-	token := strings.TrimPrefix(authHeader, "Bearer ")
-	return subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.Token)) == 1
+
+	// 3. Check HTTP Basic Auth
+	if user, pass, ok := r.BasicAuth(); ok {
+		uMatch := subtle.ConstantTimeCompare([]byte(user), []byte(s.cfg.Username)) == 1
+		pMatch := subtle.ConstantTimeCompare([]byte(pass), []byte(s.cfg.Password)) == 1
+		if uMatch && pMatch {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *Server) getAuthUser(r *http.Request) string {
+	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
+		s.mu.RLock()
+		sess, ok := s.sessions[cookie.Value]
+		s.mu.RUnlock()
+		if ok && time.Now().Before(sess.ExpiresAt) {
+			return sess.Username
+		}
+	}
+	if user, pass, ok := r.BasicAuth(); ok {
+		uMatch := subtle.ConstantTimeCompare([]byte(user), []byte(s.cfg.Username)) == 1
+		pMatch := subtle.ConstantTimeCompare([]byte(pass), []byte(s.cfg.Password)) == 1
+		if uMatch && pMatch {
+			return user
+		}
+	}
+	return ""
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*10)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+
+	uMatch := subtle.ConstantTimeCompare([]byte(req.Username), []byte(s.cfg.Username)) == 1
+	pMatch := subtle.ConstantTimeCompare([]byte(req.Password), []byte(s.cfg.Password)) == 1
+
+	if !uMatch || !pMatch {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid username or password"})
+		return
+	}
+
+	token := generateToken(32)
+	expires := time.Now().Add(sessionDuration)
+
+	s.mu.Lock()
+	s.sessions[token] = Session{
+		Username:  req.Username,
+		ExpiresAt: expires,
+	}
+	s.mu.Unlock()
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		Expires:  expires,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":   "ok",
+		"username": req.Username,
+	})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		s.mu.Lock()
+		delete(s.sessions, cookie.Value)
+		s.mu.Unlock()
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		Expires:  time.Unix(0, 0),
+		HttpOnly: true,
+		MaxAge:   -1,
+	})
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	user := s.getAuthUser(r)
+	if user == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "username": user})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -189,12 +325,18 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Status:        "ok",
 		BackupRunning: running,
 		LastBackup:    lastBackup,
+		User:          s.getAuthUser(r),
 	})
 }
 
 func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	if !s.checkAuth(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
 
@@ -238,6 +380,11 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.checkAuth(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	filename := strings.TrimPrefix(r.URL.Path, "/api/backups/")
 	if filename == "" || filename == "/" {
 		s.handleBackups(w, r)
@@ -274,6 +421,11 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	if !s.checkAuth(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 
@@ -417,6 +569,11 @@ func (s *Server) handleJobStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.checkAuth(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
 	jobID := strings.TrimPrefix(r.URL.Path, "/api/backup/")
 	if jobID == "" {
 		http.Error(w, "missing job_id", http.StatusBadRequest)
@@ -450,9 +607,15 @@ func main() {
 	if port == "" {
 		port = defaultPort
 	}
+	username := os.Getenv("BACKUP_API_USER")
+	if username == "" {
+		username = defaultUsername
+	}
+	password := os.Getenv("BACKUP_API_PASSWORD")
 	token := os.Getenv("BACKUP_API_TOKEN")
-	if token == "" {
-		log.Fatal("[admin-api] FATAL: BACKUP_API_TOKEN must be set when BACKUP_API_ENABLED=true")
+
+	if password == "" && token == "" {
+		log.Fatal("[admin-api] FATAL: Either BACKUP_API_PASSWORD or BACKUP_API_TOKEN must be set when BACKUP_API_ENABLED=true")
 	}
 
 	maxLog := int64(defaultMaxLog)
@@ -464,6 +627,8 @@ func main() {
 
 	cfg := Config{
 		Port:        port,
+		Username:    username,
+		Password:    password,
 		Token:       token,
 		MaxLogBytes: maxLog,
 	}
@@ -473,6 +638,9 @@ func main() {
 
 	mux.HandleFunc("/", srv.handleUI)
 	mux.HandleFunc("/ui", srv.handleUI)
+	mux.HandleFunc("/api/auth/login", srv.handleLogin)
+	mux.HandleFunc("/api/auth/logout", srv.handleLogout)
+	mux.HandleFunc("/api/auth/status", srv.handleAuthStatus)
 	mux.HandleFunc("/api/health", srv.handleHealth)
 	mux.HandleFunc("/api/status", srv.handleStatus)
 	mux.HandleFunc("/api/backups", srv.handleBackups)

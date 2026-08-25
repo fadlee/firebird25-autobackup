@@ -37,7 +37,9 @@ working unchanged. Only these 3 are new:
 | `BACKUP_PASSWORD` | (empty = auto) | Password for `BACKUP_USER`. Empty = use `ISC_PASSWD`/`ISC_PASSWORD` from `/firebird/etc/SYSDBA.password`. |
 | `BACKUP_API_ENABLED` | `false` | Set `true` to enable the embedded Web UI & Admin API. |
 | `BACKUP_API_PORT` | `8080` | Port for the Web UI & API inside the container. |
-| `BACKUP_API_TOKEN` | (required if enabled) | Bearer token required for `POST /api/backup` and manual trigger from UI. |
+| `BACKUP_API_USER` | `admin` | Username for Web UI login. |
+| `BACKUP_API_PASSWORD` | (empty) | Password for Web UI login. (Either password or token is required when API is enabled). |
+| `BACKUP_API_TOKEN` | (empty) | Bearer token for CLI/REST API clients. |
 | `BACKUP_API_MAX_LOG_BYTES` | `65536` | Max bytes returned by `GET /api/logs` (default 64KB). |
 ### Grant backup role with `isql`
 
@@ -106,14 +108,16 @@ Starting in `v1.3.0`, a lightweight Go-based Web UI & API is embedded directly i
 
 To enable:
 1. Expose port `8080:8080` in `docker-compose.yml` (or your port of choice).
-2. Set `BACKUP_API_ENABLED=true` and provide a `BACKUP_API_TOKEN`.
+2. Set `BACKUP_API_ENABLED=true` and provide `BACKUP_API_PASSWORD` (and optionally `BACKUP_API_USER`).
 
 ### Web UI
-Access `http://localhost:8080/` (or `/ui`) in your browser to:
+Access `http://localhost:8080/` (or `/ui`) in your browser:
+- Log in using your configured `BACKUP_API_USER` and `BACKUP_API_PASSWORD`.
+- Once logged in, session cookies are used automatically (no manual token needed to trigger backups or download files).
 - View real-time backup status and running indicators.
-- Trigger manual backups on-demand.
+- Trigger manual backups on-demand with one click.
 - List all backup files with direct **Download** links.
-- View and refresh backup logs.
+- View and refresh live backup logs.
 
 ### REST API Endpoints
 - `GET /api/health` — Health check endpoint.
