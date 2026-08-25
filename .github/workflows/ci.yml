@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Run Go Unit Tests
+        run: |
+          cd cmd/admin-api
+          go test -v ./...
+
+      - name: Validate Shell Scripts Syntax
+        run: |
+          bash -n backup.sh
+          bash -n docker-entrypoint-wrapper.sh
+
+      - name: Test Docker Build
+        run: |
+          docker build -t firebird25-autobackup:ci-test .

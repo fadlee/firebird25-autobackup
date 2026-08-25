@@ -17,9 +17,18 @@ func TestAdminAPI(t *testing.T) {
 	testLog := filepath.Join(tmpDir, "backup.log")
 	_ = os.MkdirAll(testData, 0755)
 	_ = os.MkdirAll(testBackups, 0755)
+	origBackups := backupDir
+	origLog := logFile
+	origLock := lockFile
 	backupDir = testBackups
 	dataDir = testData
 	logFile = testLog
+	lockFile = filepath.Join(tmpDir, "backup.lock")
+	t.Cleanup(func() {
+		backupDir = origBackups
+		logFile = origLog
+		lockFile = origLock
+	})
 
 	// Create dummy backup file
 	dummyFbk := filepath.Join(testBackups, "test_20260825_000000.fbk.gz")

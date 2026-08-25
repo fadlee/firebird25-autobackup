@@ -752,6 +752,7 @@ func main() {
 	mux.HandleFunc("/api/backups/", srv.handleBackupDownloadOrDelete)
 	mux.HandleFunc("/api/logs", srv.handleLogs)
 	mux.HandleFunc("/api/logs/", srv.handleLogs)
+	mux.HandleFunc("/api/backup", srv.handleTriggerBackup)
 	mux.HandleFunc("/api/backup/", srv.handleJobStatus)
 
 	addr := ":" + port
