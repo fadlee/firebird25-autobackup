@@ -31,11 +31,14 @@ working unchanged. Only these 3 are new:
 |---|---|---|
 | `BACKUP_CRON` | `0 2 * * *` | Cron schedule for backups. |
 | `BACKUP_RETENTION_DAYS` | `7` | Backups older than this many days are deleted automatically. |
-| `BACKUP_DATABASES` | (empty = auto) | Comma-separated `.fdb` files to back up. Empty = all `*.fdb` in `/firebird/data`. |
+| `BACKUP_DATABASES` | (empty = auto) | Comma-separated database files (`.fdb` or `.BJDB`) to back up. Empty = auto-discover all `*.fdb` and `*.BJDB` in `/firebird/data`. |
 | `BACKUP_USER` | `SYSDBA` | Firebird user used by `gbak`. |
 | `BACKUP_ROLE` | `RDB$ADMIN` | Firebird role passed to `gbak`; grant it to `BACKUP_USER` on each database. |
 | `BACKUP_PASSWORD` | (empty = auto) | Password for `BACKUP_USER`. Empty = use `ISC_PASSWD`/`ISC_PASSWORD` from `/firebird/etc/SYSDBA.password`. |
-
+| `BACKUP_API_ENABLED` | `false` | Set `true` to enable the embedded Web UI & Admin API. |
+| `BACKUP_API_PORT` | `8080` | Port for the Web UI & API inside the container. |
+| `BACKUP_API_TOKEN` | (required if enabled) | Bearer token required for `POST /api/backup` and manual trigger from UI. |
+| `BACKUP_API_MAX_LOG_BYTES` | `65536` | Max bytes returned by `GET /api/logs` (default 64KB). |
 ### Grant backup role with `isql`
 
 `BACKUP_USER` must have the `RDB$ADMIN` role on every database being backed up.
@@ -97,13 +100,38 @@ role, so a dedicated backup user is recommended instead of an application user.
 Still a single `/firebird` volume, like the original image — backups go into
 the new `/firebird/backups` subfolder, no extra volume needed.
 
-## Manual backup / check status
+## Web Admin UI & API
+
+Starting in `v1.3.0`, a lightweight Go-based Web UI & API is embedded directly in the container (disabled by default).
+
+To enable:
+1. Expose port `8080:8080` in `docker-compose.yml` (or your port of choice).
+2. Set `BACKUP_API_ENABLED=true` and provide a `BACKUP_API_TOKEN`.
+
+### Web UI
+Access `http://localhost:8080/` (or `/ui`) in your browser to:
+- View real-time backup status and running indicators.
+- Trigger manual backups on-demand.
+- List all backup files with direct **Download** links.
+- View and refresh backup logs.
+
+### REST API Endpoints
+- `GET /api/health` — Health check endpoint.
+- `GET /api/status` — Operational status & last backup details.
+- `GET /api/backups` — List all backup files.
+- `GET /api/backups/{filename}` — Download a specific backup file.
+- `GET /api/logs` — Tail latest execution logs.
+- `POST /api/backup` — Trigger asynchronous backup (`Authorization: Bearer <TOKEN>`).
+- `GET /api/backup/{job_id}` — Get progress/result of a backup job.
+
+## Manual backup / check status (CLI)
 
 ```bash
 docker exec firebird25 /usr/local/bin/backup.sh
 docker exec firebird25 tail -f /var/log/firebird-backup.log
 ```
 
+*(Note: Cron and API triggers share an exclusive `flock` lock, preventing duplicate simultaneous backups).*
 ## Restore
 
 Same as usual with `gbak -c`, or drop a `.fbk` file (not `.gz`) into
