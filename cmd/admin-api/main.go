@@ -356,6 +356,9 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		name := e.Name()
+		if !strings.HasSuffix(name, ".fbk.gz") && !strings.HasSuffix(name, ".fbk") {
+			continue
+		}
 		files = append(files, BackupFile{
 			Name:       name,
 			Size:       info.Size(),
@@ -363,7 +366,6 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 			Compressed: strings.HasSuffix(name, ".fbk.gz"),
 		})
 	}
-
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].ModTime.After(files[j].ModTime)
 	})
