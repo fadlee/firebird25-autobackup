@@ -534,6 +534,8 @@
       } catch (err) {
         console.error('Failed to load logs:', err);
       }
+    }
+
     async function loadLogFiles() {
       try {
         const res = await fetch('/api/logs/files');
@@ -632,7 +634,6 @@
       } catch (err) {
         alert('Error deleting log file: ' + err.message);
       }
-    }
     }
 
     function closeLogModal() {
