@@ -63,7 +63,7 @@ for DB_NAME in "${DB_LIST[@]}"; do
         continue
     fi
     if "${PREFIX}/bin/gbak" -b -user "$BACKUP_USER" -password "$DB_PASSWORD" -role "$BACKUP_ROLE" \
-        -garbage_collect -ignore -verbose "$DB_PATH" "$OUT_FILE" \
+        -garbage_collect -verbose "$DB_PATH" "$OUT_FILE" \
         > "${BACKUP_DIR}/${BASE_NAME}_${TIMESTAMP}.log" 2>&1; then
         gzip -f "$OUT_FILE"
         log "OK: $(basename "$OUT_FILE").gz"
