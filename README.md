@@ -138,28 +138,121 @@ docker exec firebird25 tail -f /var/log/firebird-backup.log
 *(Note: Cron and API triggers share an exclusive `flock` lock, preventing duplicate simultaneous backups).*
 ## Restore
 
-Same as usual with `gbak -c`, or drop a `.fbk` file (not `.gz`) into
-`/firebird/restore` — the jacobalberty image's built-in auto-restore will
-restore it into `/firebird/data` on container start (if the matching `.fdb`
-doesn't exist yet):
+Backup files are logical Firebird backups. Restore them with `gbak -c`.
+Do not restore directly over the live database. Always restore to a new path
+first, verify it, and keep the original database untouched.
+
+### Find the container and credentials
+
+For Docker Swarm:
 
 ```bash
-# from outside the container: unzip the backup first
-gunzip -k mydb_20260819_020000.fbk.gz
-
-docker cp mydb_20260819_020000.fbk firebird25:/firebird/restore/
-docker restart firebird25
+CID=$(docker ps -q \
+  --filter label=com.docker.swarm.service.name=dev_firebird \
+  | head -1)
+echo "$CID"
 ```
 
-Or restore manually to a different file name without restarting:
+The backup credentials are available inside the container:
 
 ```bash
-docker exec -it firebird25 bash
+docker exec "$CID" bash -lc '
+source /etc/firebird-backup.env
+printf "user=%s role=%s password=%s\n" \
+  "${BACKUP_USER:-sysdba}" \
+  "${BACKUP_ROLE:-RDB\$ADMIN}" \
+  "$([ -n "${BACKUP_PASSWORD:-}" ] && echo configured || echo from-SYSDBA.password)"
+'
+```
+
+Do not print the actual password in logs or commit it to the repository.
+`BACKUP_PASSWORD` takes precedence; otherwise use `ISC_PASSWD` from
+`/firebird/etc/SYSDBA.password`.
+
+### Automatic restore on container start
+
+The upstream entrypoint automatically restores `.fbk` files found in
+`/firebird/restore` when the corresponding `.fdb` file does not exist. It does
+not overwrite an existing database.
+
+```bash
+docker exec "$CID" bash -lc '
+set -e
+BACKUP=$(ls -t /firebird/backups/*.fbk.gz | head -1)
+gzip -dc "$BACKUP" > /tmp/restore.fbk
+mkdir -p /firebird/restore
+cp /tmp/restore.fbk /firebird/restore/
+rm -f /tmp/restore.fbk
+'
+
+docker service update --force dev_firebird
+```
+
+Only use automatic restore when the target database file does not exist. Never
+use it to overwrite a live database.
+
+### Manual restore to a new database file
+
+This is the safe method for testing because it never touches `/firebird/data`:
+
+```bash
+docker exec "$CID" bash -lc '
+set -e
+source /etc/firebird-backup.env
 source /firebird/etc/SYSDBA.password
-gbak -c -user "$ISC_USER" -password "$ISC_PASSWORD" \
-  /firebird/backups/mydb_20260819_020000.fbk \
-  /firebird/data/mydb_restored.fdb
+USER="${BACKUP_USER:-${ISC_USER:-sysdba}}"
+PASSWORD="${BACKUP_PASSWORD:-${ISC_PASSWD:-${ISC_PASSWORD:-}}}"
+BACKUP=$(ls -t /firebird/backups/*.fbk.gz | head -1)
+gzip -dc "$BACKUP" > /tmp/verify.fbk
+/usr/local/firebird/bin/gbak -c \
+  -user "$USER" -password "$PASSWORD" -role '\''RDB$ADMIN'\'' \
+  /tmp/verify.fbk /tmp/verify.fdb
+'
 ```
+
+The restored database is `/tmp/verify.fdb`, not the production database. Query
+it for verification:
+
+```bash
+docker exec "$CID" bash -lc '
+set -e
+source /etc/firebird-backup.env
+source /firebird/etc/SYSDBA.password
+USER="${BACKUP_USER:-${ISC_USER:-sysdba}}"
+PASSWORD="${BACKUP_PASSWORD:-${ISC_PASSWD:-${ISC_PASSWORD:-}}}"
+printf "show database;\nshow tables;\nquit;\n" | \
+  /usr/local/firebird/bin/isql /tmp/verify.fdb \
+  -user "$USER" -password "$PASSWORD" -role '\''RDB$ADMIN'\''
+'
+```
+
+Run application-specific queries in the same way, replacing the placeholder
+with your own schema:
+
+```bash
+docker exec "$CID" bash -lc '
+source /etc/firebird-backup.env
+source /firebird/etc/SYSDBA.password
+USER="${BACKUP_USER:-${ISC_USER:-sysdba}}"
+PASSWORD="${BACKUP_PASSWORD:-${ISC_PASSWD:-${ISC_PASSWORD:-}}}"
+printf "select first 5 * from MY_TABLE;\nquit;\n" | \
+  /usr/local/firebird/bin/isql /tmp/verify.fdb \
+  -user "$USER" -password "$PASSWORD" -role '\''RDB$ADMIN'\''
+'
+```
+
+Delete the temporary files when finished:
+
+```bash
+docker exec "$CID" rm -f /tmp/verify.fbk /tmp/verify.fdb
+```
+
+### Manual restore to production
+
+Only do this during a maintenance window. Stop the application using the
+database, copy the current database first, and restore to a new filename.
+Validate the restored database before changing the application connection path.
+Do not use `-r overwrite` on a live database.
 
 ## Notes
 
