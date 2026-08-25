@@ -15,9 +15,11 @@ func TestAdminAPI(t *testing.T) {
 	testData := filepath.Join(tmpDir, "data")
 	testBackups := filepath.Join(tmpDir, "backups")
 	testLog := filepath.Join(tmpDir, "backup.log")
-
 	_ = os.MkdirAll(testData, 0755)
 	_ = os.MkdirAll(testBackups, 0755)
+	backupDir = testBackups
+	dataDir = testData
+	logFile = testLog
 
 	// Create dummy backup file
 	dummyFbk := filepath.Join(testBackups, "test_20260825_000000.fbk.gz")
@@ -104,6 +106,34 @@ func TestAdminAPI(t *testing.T) {
 		s.handleTriggerBackup(rec, req)
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("expected 202 accepted with valid session cookie, got %d", rec.Code)
+		}
+
+		// 5. Delete backup file with session cookie
+		toDelete := filepath.Join(testBackups, "delete_me.fbk.gz")
+		_ = os.WriteFile(toDelete, []byte("delete-me"), 0644)
+		req = httptest.NewRequest(http.MethodDelete, "/api/backups/delete_me.fbk.gz", nil)
+		req.AddCookie(sessionCookie)
+		rec = httptest.NewRecorder()
+		s.handleBackupDownloadOrDelete(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on delete backup file, got %d", rec.Code)
+		}
+		if _, err := os.Stat(toDelete); !os.IsNotExist(err) {
+			t.Fatalf("expected delete_me.fbk.gz to be removed")
+		}
+
+		// 6. Delete log file with session cookie
+		logToDelete := filepath.Join(testBackups, "delete_me.log")
+		_ = os.WriteFile(logToDelete, []byte("log-content"), 0644)
+		req = httptest.NewRequest(http.MethodDelete, "/api/logs/delete_me.log", nil)
+		req.AddCookie(sessionCookie)
+		rec = httptest.NewRecorder()
+		s.handleLogs(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on delete log file, got %d", rec.Code)
+		}
+		if _, err := os.Stat(logToDelete); !os.IsNotExist(err) {
+			t.Fatalf("expected delete_me.log to be removed")
 		}
 	})
 

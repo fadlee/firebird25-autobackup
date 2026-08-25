@@ -28,14 +28,17 @@ const (
 	defaultPort       = "8080"
 	defaultMaxLog     = 65536
 	defaultUsername   = "admin"
-	dataDir           = "/firebird/data"
-	backupDir         = "/firebird/backups"
-	logFile           = "/var/log/firebird-backup.log"
-	lockFile          = "/var/run/firebird-backup.lock"
-	backupScript      = "/usr/local/bin/backup.sh"
-	maxJobHistory     = 50
 	sessionCookieName = "fb_session"
 	sessionDuration   = 24 * time.Hour
+	maxJobHistory     = 50
+)
+
+var (
+	dataDir      = "/firebird/data"
+	backupDir    = "/firebird/backups"
+	logFile      = "/var/log/firebird-backup.log"
+	lockFile     = "/var/run/firebird-backup.lock"
+	backupScript = "/usr/local/bin/backup.sh"
 )
 
 type Config struct {
@@ -376,12 +379,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, files)
 }
 
-func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-		return
-	}
-
+func (s *Server) handleBackupDownloadOrDelete(w http.ResponseWriter, r *http.Request) {
 	if !s.checkAuth(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -389,7 +387,11 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 
 	filename := strings.TrimPrefix(r.URL.Path, "/api/backups/")
 	if filename == "" || filename == "/" {
-		s.handleBackups(w, r)
+		if r.Method == http.MethodGet {
+			s.handleBackups(w, r)
+			return
+		}
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
 
@@ -405,26 +407,42 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	target := filepath.Join(backupDir, base)
-	info, err := os.Stat(target)
-	if err != nil || info.IsDir() {
-		http.Error(w, "file not found", http.StatusNotFound)
+
+	if r.Method == http.MethodDelete {
+		info, err := os.Stat(target)
+		if err != nil || info.IsDir() {
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+		if err := os.Remove(target); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete file: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "deleted": base})
 		return
 	}
 
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, base))
-	if strings.HasSuffix(base, ".gz") {
-		w.Header().Set("Content-Type", "application/gzip")
-	} else {
-		w.Header().Set("Content-Type", "application/octet-stream")
+	if r.Method == http.MethodGet {
+		info, err := os.Stat(target)
+		if err != nil || info.IsDir() {
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, base))
+		if strings.HasSuffix(base, ".gz") {
+			w.Header().Set("Content-Type", "application/gzip")
+		} else {
+			w.Header().Set("Content-Type", "application/octet-stream")
+		}
+		http.ServeFile(w, r, target)
+		return
 	}
-	http.ServeFile(w, r, target)
+
+	http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-		return
-	}
 
 	if !s.checkAuth(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -436,7 +454,10 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 
 	// If subpath is empty or "/api/logs", return the main execution log (/var/log/firebird-backup.log)
 	if subpath == "" {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if r.Method != http.MethodGet {
+			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
 		f, err := os.Open(logFile)
 		if err != nil {
 			w.WriteHeader(http.StatusOK)
@@ -465,9 +486,11 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(w, f)
 		return
 	}
-
-	// If "/api/logs/files", return list of .log files under /firebird/backups
 	if subpath == "files" {
+		if r.Method != http.MethodGet {
+			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
 		entries, err := os.ReadDir(backupDir)
 		if err != nil && !os.IsNotExist(err) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "unable to read logs"})
@@ -500,8 +523,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, files)
 		return
 	}
-
-	// If "/api/logs/<filename>", serve specific backup log
+	// If "/api/logs/<filename>", serve or delete specific backup log
 	base := filepath.Base(subpath)
 	if base != subpath || strings.Contains(subpath, "..") || !strings.HasSuffix(base, ".log") {
 		http.Error(w, "invalid log filename", http.StatusBadRequest)
@@ -509,6 +531,26 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	target := filepath.Join(backupDir, base)
+
+	if r.Method == http.MethodDelete {
+		info, err := os.Stat(target)
+		if err != nil || info.IsDir() {
+			http.Error(w, "log file not found", http.StatusNotFound)
+			return
+		}
+		if err := os.Remove(target); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete log file: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "deleted": base})
+		return
+	}
+
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
 	info, err := os.Stat(target)
 	if err != nil || info.IsDir() {
 		http.Error(w, "log file not found", http.StatusNotFound)
@@ -707,7 +749,7 @@ func main() {
 	mux.HandleFunc("/api/health", srv.handleHealth)
 	mux.HandleFunc("/api/status", srv.handleStatus)
 	mux.HandleFunc("/api/backups", srv.handleBackups)
-	mux.HandleFunc("/api/backups/", srv.handleBackupDownload)
+	mux.HandleFunc("/api/backups/", srv.handleBackupDownloadOrDelete)
 	mux.HandleFunc("/api/logs", srv.handleLogs)
 	mux.HandleFunc("/api/logs/", srv.handleLogs)
 	mux.HandleFunc("/api/backup/", srv.handleJobStatus)

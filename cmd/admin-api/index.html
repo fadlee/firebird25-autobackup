@@ -138,7 +138,7 @@
       word-break: break-all;
       color: #1e293b;
     }
-    a.btn-download, button.btn-preview {
+    a.btn-download, button.btn-preview, button.btn-delete {
       color: var(--primary);
       text-decoration: none;
       font-weight: 500;
@@ -152,7 +152,14 @@
       align-items: center;
     }
     a.btn-download:hover, button.btn-preview:hover { text-decoration: underline; background: rgba(37, 99, 235, 0.15); }
-    
+    button.btn-delete {
+      color: var(--danger);
+      background: rgba(220, 38, 38, 0.08);
+    }
+    button.btn-delete:hover {
+      text-decoration: underline;
+      background: rgba(220, 38, 38, 0.15);
+    }
     /* Modal for Log Preview */
     .modal-backdrop {
       position: fixed;
@@ -499,7 +506,12 @@
             <td style="font-family: var(--font-mono); font-weight: 500;">${f.name}</td>
             <td>${formatBytes(f.size)}</td>
             <td>${new Date(f.mod_time).toLocaleString()}</td>
-            <td><a class="btn-download" href="/api/backups/${encodeURIComponent(f.name)}" download>Download</a></td>
+            <td>
+              <div style="display: flex; gap: 0.4rem; align-items: center;">
+                <a class="btn-download" href="/api/backups/${encodeURIComponent(f.name)}" download>Download</a>
+                <button class="btn-delete" onclick="deleteBackup('${encodeURIComponent(f.name)}')">🗑️ Delete</button>
+              </div>
+            </td>
           </tr>
         `).join('');
       } catch (err) {
@@ -545,8 +557,8 @@
               <div style="display: flex; gap: 0.4rem; align-items: center;">
                 <button class="btn-preview" onclick="previewLog('${encodeURIComponent(f.name)}')">👁️ Preview</button>
                 <a class="btn-download" href="/api/logs/${encodeURIComponent(f.name)}?download=1" download>Download</a>
+                <button class="btn-delete" onclick="deleteLog('${encodeURIComponent(f.name)}')">🗑️ Delete</button>
               </div>
-            </td>
           </tr>
         `).join('');
       } catch (err) {
@@ -577,6 +589,50 @@
       } catch (err) {
         content.textContent = 'Failed to fetch log: ' + err.message;
       }
+    }
+
+    async function deleteBackup(filename) {
+      const decoded = decodeURIComponent(filename);
+      if (!confirm(`Are you sure you want to delete backup file:\n${decoded}?`)) {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/backups/${filename}`, { method: 'DELETE' });
+        if (res.ok) {
+          loadBackups();
+          loadStatus();
+        } else if (res.status === 401) {
+          alert('Unauthorized: Please sign in again');
+          checkAuth();
+        } else {
+          const data = await res.json().catch(() => ({}));
+          alert('Failed to delete backup: ' + (data.error || res.statusText));
+        }
+      } catch (err) {
+        alert('Error deleting backup: ' + err.message);
+      }
+    }
+
+    async function deleteLog(filename) {
+      const decoded = decodeURIComponent(filename);
+      if (!confirm(`Are you sure you want to delete log file:\n${decoded}?`)) {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/logs/${filename}`, { method: 'DELETE' });
+        if (res.ok) {
+          loadLogFiles();
+        } else if (res.status === 401) {
+          alert('Unauthorized: Please sign in again');
+          checkAuth();
+        } else {
+          const data = await res.json().catch(() => ({}));
+          alert('Failed to delete log file: ' + (data.error || res.statusText));
+        }
+      } catch (err) {
+        alert('Error deleting log file: ' + err.message);
+      }
+    }
     }
 
     function closeLogModal() {
