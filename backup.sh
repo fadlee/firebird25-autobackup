@@ -6,7 +6,16 @@ DATA_DIR=/firebird/data
 BACKUP_DIR=/firebird/backups
 PASSWORD_FILE=/firebird/etc/SYSDBA.password
 ENV_FILE=/etc/firebird-backup.env
+LOCK_FILE=/var/run/firebird-backup.lock
 
+log() { echo "[backup] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
+
+# --- Exclusive lock: cron dan API tidak bisa jalan bersamaan ------------------
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    log "Backup lain sedang berjalan, skip"
+    exit 1
+fi
 mkdir -p "$BACKUP_DIR"
 [ -f "$ENV_FILE" ] && source "$ENV_FILE"
 
@@ -24,18 +33,15 @@ BACKUP_USER="${BACKUP_USER:-${ISC_USER:-sysdba}}"
 BACKUP_ROLE="${BACKUP_ROLE:-RDB\$ADMIN}"
 DB_PASSWORD="${BACKUP_PASSWORD:-${ISC_PASSWD:-${ISC_PASSWORD:-}}}"
 TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
-
-log() { echo "[backup] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
-
 # Daftar database: dari BACKUP_DATABASES (comma-separated) atau auto-discover
-# semua *.fdb di /firebird/data
+# semua *.fdb dan *.BJDB di /firebird/data
 if [ -n "${BACKUP_DATABASES:-}" ]; then
     IFS=',' read -ra DB_LIST <<< "$BACKUP_DATABASES"
 else
     DB_LIST=()
     while IFS= read -r -d '' f; do
         DB_LIST+=("$(basename "$f")")
-    done < <(find "$DATA_DIR" -maxdepth 1 -name '*.fdb' -print0)
+    done < <(find "$DATA_DIR" -maxdepth 1 \( -name '*.fdb' -o -name '*.BJDB' \) -print0)
 fi
 
 if [ ${#DB_LIST[@]} -eq 0 ]; then
@@ -48,7 +54,7 @@ FAILED=0
 for DB_NAME in "${DB_LIST[@]}"; do
     DB_NAME=$(echo "$DB_NAME" | xargs)
     DB_PATH="${DATA_DIR}/${DB_NAME}"
-    BASE_NAME="${DB_NAME%.fdb}"
+    BASE_NAME="${DB_NAME%.*}"
     OUT_FILE="${BACKUP_DIR}/${BASE_NAME}_${TIMESTAMP}.fbk"
 
     if [ ! -f "$DB_PATH" ]; then

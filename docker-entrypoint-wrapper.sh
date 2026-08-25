@@ -33,6 +33,24 @@ log "Env backup (ubah via environment): BACKUP_CRON='${BACKUP_CRON:-0 2 * * *}' 
 
 cron
 
+# --- Jalankan Admin API jika diaktifkan ---------------------------------------
+API_PID=""
+if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
+    if [ -z "${BACKUP_API_TOKEN:-}" ]; then
+        log "GAGAL: BACKUP_API_TOKEN wajib diisi saat BACKUP_API_ENABLED=true"
+        exit 1
+    fi
+    log "Menjalankan Admin API pada port ${BACKUP_API_PORT:-8080}"
+    /usr/local/bin/admin-api &
+    API_PID=$!
+fi
+
+_term() {
+    log "Menerima sinyal terminasi, mematikan proses..."
+    [ -n "$API_PID" ] && kill -TERM "$API_PID" 2>/dev/null || true
+    [ -n "$FB_PID" ] && kill -TERM "$FB_PID" 2>/dev/null || true
+}
+trap _term SIGTERM SIGINT
 # Volume lama bisa hanya berisi security2.fdb. Entrypoint upstream lalu
 # melewati init, padahal config/password belum ada.
 if [ -f /firebird/system/security2.fdb ] && [ ! -f /firebird/etc/firebird.conf ]; then
@@ -56,7 +74,15 @@ fi
 rm -f /var/run/firebird/firebird.pid
 
 # --- Lanjut ke entrypoint asli image jacobalberty/firebird -------------------
-# Ini yang menjalankan setup SYSDBA, create database, restore dari
-# /firebird/restore, dan start fbguard/fbserver seperti biasa. Argumen
-# (CMD) diteruskan apa adanya.
-exec /usr/local/firebird/docker-entrypoint.sh "$@"
+# Jalankan entrypoint asli di background jika API aktif agar bisa di-supervisi,
+# atau exec langsung jika API tidak diaktifkan.
+if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
+    /usr/local/firebird/docker-entrypoint.sh "$@" &
+    FB_PID=$!
+    wait "$FB_PID"
+    FB_STATUS=$?
+    [ -n "$API_PID" ] && kill -TERM "$API_PID" 2>/dev/null || true
+    exit $FB_STATUS
+else
+    exec /usr/local/firebird/docker-entrypoint.sh "$@"
+fi

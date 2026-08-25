@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Firebird 2.5 Auto-Backup Admin</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --warning: #d97706;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      padding: 1.5rem;
+      line-height: 1.5;
+    }
+    .container { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.5rem; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    h1 { font-size: 1.25rem; font-weight: 600; display: flex; align-items: center; gap: 0.5rem; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .badge-idle { background: #f0fdf4; color: var(--success); border: 1px solid #bbf7d0; }
+    .badge-running { background: #fffbeb; color: var(--warning); border: 1px solid #fde68a; }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      padding: 1.25rem;
+    }
+    .card-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .toolbar {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .input-group { display: flex; align-items: center; gap: 0.5rem; flex: 1; min-width: 260px; }
+    input[type="password"], input[type="text"] {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.375rem;
+      font-size: 0.875rem;
+      width: 100%;
+      outline: none;
+    }
+    input:focus { border-color: var(--primary); }
+    button {
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: 0.375rem;
+      padding: 0.5rem 1rem;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: background 0.15s;
+    }
+    button:hover:not(:disabled) { background: var(--primary-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { background: #e2e8f0; color: #334155; }
+    .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+    }
+    .status-item { background: #f8fafc; padding: 0.75rem 1rem; border-radius: 0.375rem; border: 1px solid var(--border); }
+    .status-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.25rem; }
+    .status-val { font-size: 0.95rem; font-weight: 500; font-family: var(--font-mono); }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.875rem; }
+    th { padding: 0.75rem; border-bottom: 1px solid var(--border); color: var(--text-muted); font-weight: 600; }
+    td { padding: 0.75rem; border-bottom: 1px solid #f1f5f9; }
+    tr:last-child td { border-bottom: none; }
+    .log-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 0.375rem;
+      padding: 0.75rem;
+      color: #1e293b;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .text-success { color: var(--success); }
+    .text-danger { color: var(--danger); }
+    .text-warning { color: var(--warning); }
+    a.btn-download {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 500;
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.25rem;
+      background: rgba(59, 130, 246, 0.1);
+    }
+    a.btn-download:hover { text-decoration: underline; background: rgba(59, 130, 246, 0.2); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🔥 Firebird 2.5 Auto-Backup</h1>
+      <div id="statusBadge" class="badge badge-idle">● IDLE / READY</div>
+    </header>
+
+    <div class="card">
+      <div class="toolbar">
+        <div class="input-group">
+          <input type="password" id="tokenInput" placeholder="Enter API Bearer Token..." />
+        </div>
+        <label style="font-size: 0.85rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.35rem; cursor: pointer;">
+          <input type="checkbox" id="autoRefresh" checked> Auto-refresh (5s)
+        </label>
+        <button id="btnBackup" onclick="triggerBackup()">⚡ Trigger Backup</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Last Backup Status</div>
+      <div class="status-grid">
+        <div class="status-item">
+          <div class="status-label">Status</div>
+          <div class="status-val" id="lastStatus">-</div>
+        </div>
+        <div class="status-item">
+          <div class="status-label">Started</div>
+          <div class="status-val" id="lastStarted">-</div>
+        </div>
+        <div class="status-item">
+          <div class="status-label">Finished</div>
+          <div class="status-val" id="lastFinished">-</div>
+        </div>
+        <div class="status-item">
+          <div class="status-label">Files Generated</div>
+          <div class="status-val" id="lastFiles">-</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Backup Files (/firebird/backups)</span>
+        <button class="btn-secondary" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;" onclick="loadBackups()">Refresh</button>
+      </div>
+      <div style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Filename</th>
+              <th>Size</th>
+              <th>Modified</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="backupsList">
+            <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading files...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Execution Logs (/var/log/firebird-backup.log)</span>
+        <button class="btn-secondary" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;" onclick="loadLogs()">Refresh Log</button>
+      </div>
+      <pre class="log-box" id="logsBox">Loading logs...</pre>
+    </div>
+  </div>
+
+  <script>
+    const tokenInput = document.getElementById('tokenInput');
+    const autoRefreshCb = document.getElementById('autoRefresh');
+    tokenInput.value = localStorage.getItem('fb_backup_token') || '';
+    tokenInput.addEventListener('input', () => localStorage.setItem('fb_backup_token', tokenInput.value));
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch('/api/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        
+        const badge = document.getElementById('statusBadge');
+        const btn = document.getElementById('btnBackup');
+        if (data.backup_running) {
+          badge.className = 'badge badge-running';
+          badge.textContent = '⚡ BACKUP RUNNING';
+          btn.disabled = true;
+        } else {
+          badge.className = 'badge badge-idle';
+          badge.textContent = '● IDLE / READY';
+          btn.disabled = false;
+        }
+
+        if (data.last_backup) {
+          const lb = data.last_backup;
+          const statusEl = document.getElementById('lastStatus');
+          statusEl.textContent = lb.status.toUpperCase();
+          statusEl.className = 'status-val ' + (lb.status === 'success' ? 'text-success' : 'text-danger');
+          document.getElementById('lastStarted').textContent = lb.started_at ? new Date(lb.started_at).toLocaleTimeString() : '-';
+          document.getElementById('lastFinished').textContent = lb.finished_at ? new Date(lb.finished_at).toLocaleTimeString() : '-';
+          document.getElementById('lastFiles').textContent = (lb.files && lb.files.length) ? lb.files.join(', ') : '-';
+        } else {
+          document.getElementById('lastStatus').textContent = 'None';
+          document.getElementById('lastStarted').textContent = '-';
+          document.getElementById('lastFinished').textContent = '-';
+          document.getElementById('lastFiles').textContent = '-';
+        }
+      } catch (err) {
+        console.error('Failed to load status:', err);
+      }
+    }
+
+    async function loadBackups() {
+      try {
+        const res = await fetch('/api/backups');
+        if (!res.ok) return;
+        const files = await res.json();
+        const tbody = document.getElementById('backupsList');
+        if (!files || files.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No backup files found</td></tr>';
+          return;
+        }
+        tbody.innerHTML = files.map(f => `
+          <tr>
+            <td style="font-family: var(--font-mono); font-weight: 500;">${f.name}</td>
+            <td>${formatBytes(f.size)}</td>
+            <td>${new Date(f.mod_time).toLocaleString()}</td>
+            <td><a class="btn-download" href="/api/backups/${encodeURIComponent(f.name)}" download>Download</a></td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        console.error('Failed to load backups:', err);
+      }
+    }
+
+    async function loadLogs() {
+      try {
+        const res = await fetch('/api/logs');
+        if (!res.ok) return;
+        const text = await res.text();
+        const box = document.getElementById('logsBox');
+        box.textContent = text || '(Log file is empty)';
+        box.scrollTop = box.scrollHeight;
+      } catch (err) {
+        console.error('Failed to load logs:', err);
+      }
+    }
+
+    async function triggerBackup() {
+      const token = tokenInput.value.trim();
+      if (!token) {
+        alert('Please enter your API Bearer Token first.');
+        tokenInput.focus();
+        return;
+      }
+      try {
+        const btn = document.getElementById('btnBackup');
+        btn.disabled = true;
+        const res = await fetch('/api/backup', {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json'
+          }
+        });
+        if (res.status === 202) {
+          const data = await res.json();
+          alert('Backup started successfully (Job: ' + data.job_id + ')');
+          refreshAll();
+        } else if (res.status === 401) {
+          alert('Unauthorized: Invalid API Token');
+          btn.disabled = false;
+        } else if (res.status === 409) {
+          alert('Conflict: Another backup is already running');
+          refreshAll();
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          alert('Error: ' + (errData.error || res.statusText));
+          btn.disabled = false;
+        }
+      } catch (err) {
+        alert('Failed to trigger backup: ' + err.message);
+        document.getElementById('btnBackup').disabled = false;
+      }
+    }
+
+    function refreshAll() {
+      loadStatus();
+      loadBackups();
+      loadLogs();
+    }
+
+    refreshAll();
+    setInterval(() => {
+      if (autoRefreshCb.checked) refreshAll();
+    }, 5000);
+  </script>
+</body>
+</html>

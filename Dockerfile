@@ -4,15 +4,21 @@
 # battle-tested, tanpa mengubah cara kerja instalasi Firebird-nya sama sekali.
 # Entrypoint asli image ini tetap dipakai apa adanya (setup SYSDBA, create DB,
 # restore dari /firebird/restore, start fbguard, dll) — kita cuma nambahin cron.
+FROM golang:1.22-alpine AS builder
+WORKDIR /app
+COPY cmd/admin-api/ ./
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o admin-api .
 
 FROM jacobalberty/firebird:v2.5.9-ss
 
 USER root
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends cron gzip \
+    && apt-get install -y --no-install-recommends cron gzip util-linux \
     && rm -rf /var/lib/apt/lists/*
 
+COPY --from=builder /app/admin-api /usr/local/bin/admin-api
+RUN chmod +x /usr/local/bin/admin-api
 COPY backup.sh /usr/local/bin/backup.sh
 COPY docker-entrypoint-wrapper.sh /usr/local/bin/docker-entrypoint-wrapper.sh
 RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/docker-entrypoint-wrapper.sh

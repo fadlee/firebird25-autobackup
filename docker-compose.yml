@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     ports:
       - "3050:3050"
+      # - "8080:8080"                              # uncomment jika ingin mengekspos Web UI / API
     environment:
       ISC_PASSWORD: "ganti-password-yang-kuat"   # sama seperti biasanya dipakai di image jacobalberty
       FIREBIRD_DATABASE: "mydb.fdb"              # opsional
@@ -16,6 +17,10 @@ services:
       BACKUP_USER: "SYSDBA"                       # user Firebird untuk gbak
       BACKUP_ROLE: 'RDB$$ADMIN'                  # role untuk hak backup
       BACKUP_PASSWORD: ""                         # kosong = gunakan password dari SYSDBA.password
+      # Web Admin UI / API:
+      BACKUP_API_ENABLED: "false"                 # ubah "true" untuk menyalakan Web UI & API
+      BACKUP_API_PORT: "8080"
+      BACKUP_API_TOKEN: ""                        # wajib diisi jika BACKUP_API_ENABLED=true
     volumes:
       - firebird_data:/firebird
 
