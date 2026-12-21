@@ -1,12 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
-PREFIX=/usr/local/firebird
-DATA_DIR=/firebird/data
-BACKUP_DIR=/firebird/backups
-PASSWORD_FILE=/firebird/etc/SYSDBA.password
-ENV_FILE=/etc/firebird-backup.env
-LOCK_FILE=/var/run/firebird-backup.lock
+# Path bisa di-override lewat env FB_* (dipakai oleh test).
+PREFIX="${FB_PREFIX:-/usr/local/firebird}"
+DATA_DIR="${FB_DATA_DIR:-/firebird/data}"
+BACKUP_DIR="${FB_BACKUP_DIR:-/firebird/backups}"
+PASSWORD_FILE="${FB_PASSWORD_FILE:-/firebird/etc/SYSDBA.password}"
+ENV_FILE="${FB_BACKUP_ENV_FILE:-/etc/firebird-backup.env}"
+LOCK_FILE="${FB_BACKUP_LOCK_FILE:-/var/run/firebird-backup.lock}"
+# Kode exit khusus saat backup lain sedang berjalan (EX_TEMPFAIL), supaya
+# pemanggil (Admin API) bisa membedakannya dari backup yang gagal.
+EXIT_LOCKED=75
 
 log() { echo "[backup] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
@@ -14,14 +18,24 @@ log() { echo "[backup] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
     log "Backup lain sedang berjalan, skip"
-    exit 1
+    exit "$EXIT_LOCKED"
 fi
 mkdir -p "$BACKUP_DIR"
-[ -f "$ENV_FILE" ] && source "$ENV_FILE"
+# BACKUP_DATABASES dari pemanggil (mis. Admin API yang meminta satu database)
+# harus menang atas nilai default di ENV_FILE yang di-source di bawah.
+REQUESTED_DATABASES="${BACKUP_DATABASES:-}"
+if [ -f "$ENV_FILE" ]; then
+    # shellcheck source=/dev/null
+    source "$ENV_FILE"
+fi
+if [ -n "$REQUESTED_DATABASES" ]; then
+    BACKUP_DATABASES="$REQUESTED_DATABASES"
+fi
 
 # Ambil kredensial SYSDBA yang di-generate/di-set oleh entrypoint asli
 # (berisi export ISC_USER dan ISC_PASSWORD)
 if [ -f "$PASSWORD_FILE" ]; then
+    # shellcheck source=/dev/null
     source "$PASSWORD_FILE"
 else
     echo "[backup] $(date '+%Y-%m-%d %H:%M:%S') GAGAL: ${PASSWORD_FILE} tidak ditemukan, server mungkin belum selesai init"
@@ -71,18 +85,30 @@ for DB_NAME in "${DB_LIST[@]}"; do
     if "${PREFIX}/bin/gbak" -b -user "$BACKUP_USER" -password "$DB_PASSWORD" -role "$BACKUP_ROLE" \
         -garbage_collect -verbose "$DB_PATH" "$OUT_FILE" \
         > "${BACKUP_DIR}/${BASE_NAME}_${TIMESTAMP}.log" 2>&1; then
-        gzip -f "$OUT_FILE"
-        log "OK: $(basename "$OUT_FILE").gz"
-        rm -f "${BACKUP_DIR}/${BASE_NAME}_${TIMESTAMP}.log"
+        if gzip -f "$OUT_FILE"; then
+            log "OK: $(basename "$OUT_FILE").gz"
+            rm -f "${BACKUP_DIR}/${BASE_NAME}_${TIMESTAMP}.log"
+            # Rotasi per database, dan hanya setelah backup database itu
+            # berhasil: kalau backup gagal terus, backup lama tidak ikut habis.
+            # Pola tanggal_jam mencegah "db" ikut menghapus milik "db_x".
+            log "Membersihkan backup ${BASE_NAME} lebih tua dari ${RETENTION_DAYS} hari"
+            find "$BACKUP_DIR" -maxdepth 1 \
+                -name "${BASE_NAME}_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9].fbk.gz" \
+                -mtime "+${RETENTION_DAYS}" -print -delete
+        else
+            log "GAGAL kompres $(basename "$OUT_FILE")"
+            rm -f "$OUT_FILE" "${OUT_FILE}.gz"
+            FAILED=1
+        fi
     else
+        # Hapus file .fbk setengah jadi agar tidak terlihat seperti backup valid.
+        rm -f "$OUT_FILE"
         log "GAGAL backup $DB_NAME, lihat ${BASE_NAME}_${TIMESTAMP}.log"
         FAILED=1
     fi
 done
 
-# --- Rotasi: hapus backup lebih tua dari retention days ---------------------
-log "Membersihkan backup lebih tua dari ${RETENTION_DAYS} hari"
-find "$BACKUP_DIR" -maxdepth 1 -name '*.fbk.gz' -mtime "+${RETENTION_DAYS}" -print -delete
+# --- Rotasi log gbak lama ----------------------------------------------------
 find "$BACKUP_DIR" -maxdepth 1 -name '*.log' -mtime "+${RETENTION_DAYS}" -print -delete
 
 if [ "$FAILED" -eq 1 ]; then

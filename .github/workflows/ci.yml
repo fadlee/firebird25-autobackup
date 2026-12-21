@@ -22,12 +22,19 @@ jobs:
       - name: Run Go Unit Tests
         run: |
           cd cmd/admin-api
-          go test -v ./...
+          go vet ./...
+          go test -race -v ./...
 
       - name: Validate Shell Scripts Syntax
         run: |
           bash -n backup.sh
           bash -n docker-entrypoint-wrapper.sh
+
+      - name: Run Shell Script Tests
+        run: bash tests/backup_test.sh
+
+      - name: ShellCheck
+        run: shellcheck -S warning backup.sh docker-entrypoint-wrapper.sh tests/backup_test.sh
 
       - name: Test Docker Build
         run: |

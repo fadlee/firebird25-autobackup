@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,8 @@ const (
 	sessionCookieName = "fb_session"
 	sessionDuration   = 24 * time.Hour
 	maxJobHistory     = 50
+	// exitLocked is backup.sh's exit code when another backup holds the lock.
+	exitLocked = 75
 )
 
 var (
@@ -51,7 +54,7 @@ type Config struct {
 
 type Job struct {
 	JobID      string     `json:"job_id"`
-	Status     string     `json:"status"` // queued, running, success, failed
+	Status     string     `json:"status"` // queued, running, success, failed, skipped
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	ExitCode   *int       `json:"exit_code"`
@@ -90,6 +93,7 @@ type Server struct {
 	jobs     map[string]*Job
 	seq      []string // ring buffer for job ids
 	sessions map[string]Session
+	jobsWG   sync.WaitGroup // running backup goroutines (used by tests)
 }
 
 func newServer(cfg Config) *Server {
@@ -125,13 +129,54 @@ func generateToken(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// checkPassword validates username/password. It always fails when no
+// password is configured (token-only setup): ConstantTimeCompare of two empty
+// strings is 1, so an empty password would otherwise log anyone in.
+func (s *Server) checkPassword(user, pass string) bool {
+	if s.cfg.Password == "" {
+		return false
+	}
+	uMatch := subtle.ConstantTimeCompare([]byte(user), []byte(s.cfg.Username)) == 1
+	pMatch := subtle.ConstantTimeCompare([]byte(pass), []byte(s.cfg.Password)) == 1
+	return uMatch && pMatch
+}
+
+// sessionUser returns the username of a valid session cookie, or "".
+func (s *Server) sessionUser(r *http.Request) string {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" {
+		return ""
+	}
+	s.mu.RLock()
+	sess, ok := s.sessions[cookie.Value]
+	s.mu.RUnlock()
+	if ok && time.Now().Before(sess.ExpiresAt) {
+		return sess.Username
+	}
+	return ""
+}
+
+// sameOrigin reports whether a browser request comes from this UI. Browsers
+// send Origin on cross-origin and on same-origin POST/DELETE requests; a
+// missing Origin means a non-browser client, which cannot ride on a cookie.
+// SameSite=Lax alone does not help here: another port on the same host is
+// still "same-site".
+func sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return u.Host == r.Host
+}
+
 func (s *Server) checkAuth(r *http.Request) bool {
-	// 1. Check Session Cookie
-	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
-		s.mu.RLock()
-		sess, ok := s.sessions[cookie.Value]
-		s.mu.RUnlock()
-		if ok && time.Now().Before(sess.ExpiresAt) {
+	// 1. Check Session Cookie (state-changing requests must be same-origin)
+	if s.sessionUser(r) != "" {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || sameOrigin(r) {
 			return true
 		}
 	}
@@ -146,32 +191,19 @@ func (s *Server) checkAuth(r *http.Request) bool {
 	}
 
 	// 3. Check HTTP Basic Auth
-	if user, pass, ok := r.BasicAuth(); ok {
-		uMatch := subtle.ConstantTimeCompare([]byte(user), []byte(s.cfg.Username)) == 1
-		pMatch := subtle.ConstantTimeCompare([]byte(pass), []byte(s.cfg.Password)) == 1
-		if uMatch && pMatch {
-			return true
-		}
+	if user, pass, ok := r.BasicAuth(); ok && s.checkPassword(user, pass) {
+		return true
 	}
 
 	return false
 }
 
 func (s *Server) getAuthUser(r *http.Request) string {
-	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
-		s.mu.RLock()
-		sess, ok := s.sessions[cookie.Value]
-		s.mu.RUnlock()
-		if ok && time.Now().Before(sess.ExpiresAt) {
-			return sess.Username
-		}
+	if user := s.sessionUser(r); user != "" {
+		return user
 	}
-	if user, pass, ok := r.BasicAuth(); ok {
-		uMatch := subtle.ConstantTimeCompare([]byte(user), []byte(s.cfg.Username)) == 1
-		pMatch := subtle.ConstantTimeCompare([]byte(pass), []byte(s.cfg.Password)) == 1
-		if uMatch && pMatch {
-			return user
-		}
+	if user, pass, ok := r.BasicAuth(); ok && s.checkPassword(user, pass) {
+		return user
 	}
 	return ""
 }
@@ -197,10 +229,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uMatch := subtle.ConstantTimeCompare([]byte(req.Username), []byte(s.cfg.Username)) == 1
-	pMatch := subtle.ConstantTimeCompare([]byte(req.Password), []byte(s.cfg.Password)) == 1
-
-	if !uMatch || !pMatch {
+	if !s.checkPassword(req.Username, req.Password) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid username or password"})
 		return
 	}
@@ -209,6 +238,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	expires := time.Now().Add(sessionDuration)
 
 	s.mu.Lock()
+	// Drop expired sessions so the map does not grow forever.
+	now := time.Now()
+	for k, v := range s.sessions {
+		if now.After(v.ExpiresAt) {
+			delete(s.sessions, k)
+		}
+	}
 	s.sessions[token] = Session{
 		Username:  req.Username,
 		ExpiresAt: expires,
@@ -221,6 +257,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		Expires:  expires,
 		HttpOnly: true,
+		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -228,6 +265,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"status":   "ok",
 		"username": req.Username,
 	})
+}
+
+// isHTTPS reports whether the client reached us over TLS, directly or via a
+// reverse proxy that sets X-Forwarded-Proto.
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +322,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	for i := len(s.seq) - 1; i >= 0; i-- {
 		j := s.jobs[s.seq[i]]
-		if j.Status == "success" || j.Status == "failed" {
+		if j.Status == "success" || j.Status == "failed" { // "skipped" did no backup
 			fin := time.Now()
 			if j.FinishedAt != nil {
 				fin = *j.FinishedAt
@@ -324,11 +367,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Unauthenticated callers get no file names: they reveal database names.
+	user := s.getAuthUser(r)
+	if lastBackup != nil && !s.checkAuth(r) {
+		lastBackup.Files = nil
+	}
+
 	writeJSON(w, http.StatusOK, StatusResponse{
 		Status:        "ok",
 		BackupRunning: running,
 		LastBackup:    lastBackup,
-		User:          s.getAuthUser(r),
+		User:          user,
 	})
 }
 
@@ -625,15 +674,20 @@ func (s *Server) handleTriggerBackup(w http.ResponseWriter, r *http.Request) {
 	s.seq = append(s.seq, jobID)
 	s.mu.Unlock()
 
-	// Execute async
+	// Execute async. Paths are read here, not in the goroutine.
+	script, logPath := backupScript, logFile
+	s.jobsWG.Add(1)
 	go func() {
+		defer s.jobsWG.Done()
+		s.mu.Lock()
 		job.Status = "running"
-		cmd := exec.Command(backupScript)
+		s.mu.Unlock()
+		cmd := exec.Command(script)
 		if targetDB != "" {
 			cmd.Env = append(os.Environ(), "BACKUP_DATABASES="+targetDB)
 		}
 		// Write execution log to logFile directly
-		f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 		if err == nil {
 			cmd.Stdout = f
 			cmd.Stderr = f
@@ -654,9 +708,13 @@ func (s *Server) handleTriggerBackup(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		job.FinishedAt = &finished
 		job.ExitCode = &exitCode
-		if exitCode == 0 {
+		switch exitCode {
+		case 0:
 			job.Status = "success"
-		} else {
+		case exitLocked:
+			// Cron started a backup between our lock check and this run.
+			job.Status = "skipped"
+		default:
 			job.Status = "failed"
 		}
 		s.mu.Unlock()
@@ -685,8 +743,13 @@ func (s *Server) handleJobStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Copy under the lock: the backup goroutine updates the job concurrently.
 	s.mu.RLock()
 	job, exists := s.jobs[jobID]
+	var snapshot Job
+	if exists {
+		snapshot = *job
+	}
 	s.mu.RUnlock()
 
 	if !exists {
@@ -694,7 +757,7 @@ func (s *Server) handleJobStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, job)
+	writeJSON(w, http.StatusOK, snapshot)
 }
 
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {

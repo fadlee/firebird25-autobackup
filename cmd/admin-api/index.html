@@ -461,6 +461,20 @@
   <script>
     const autoRefreshCb = document.getElementById('autoRefresh');
 
+    // Nama file berasal dari disk: selalu di-escape sebelum masuk innerHTML.
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[c]);
+    }
+
+    // encodeURIComponent tidak meng-encode ' ( ) ! * : bisa keluar dari
+    // string JS di atribut onclick. Versi ini aman untuk URL dan onclick.
+    function encodeName(value) {
+      return encodeURIComponent(value).replace(/[!'()*]/g,
+        c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+    }
+
     function showToast(message, type = 'info') {
       const container = document.getElementById('toastContainer');
       const toast = document.createElement('div');
@@ -562,7 +576,7 @@
           document.getElementById('lastStarted').textContent = lb.started_at ? new Date(lb.started_at).toLocaleTimeString() : '-';
           document.getElementById('lastFinished').textContent = lb.finished_at ? new Date(lb.finished_at).toLocaleTimeString() : '-';
           if (lb.files && lb.files.length) {
-            document.getElementById('lastFiles').innerHTML = lb.files.map(f => `<span class="file-tag">${f}</span>`).join('');
+            document.getElementById('lastFiles').innerHTML = lb.files.map(f => `<span class="file-tag">${escapeHtml(f)}</span>`).join('');
           } else {
             document.getElementById('lastFiles').textContent = '-';
           }
@@ -593,13 +607,13 @@
         }
         tbody.innerHTML = files.map(f => `
           <tr>
-            <td style="font-family: var(--font-mono); font-weight: 500;">${f.name}</td>
+            <td style="font-family: var(--font-mono); font-weight: 500;">${escapeHtml(f.name)}</td>
             <td>${formatBytes(f.size)}</td>
             <td>${new Date(f.mod_time).toLocaleString()}</td>
             <td style="text-align: right;">
               <div style="display: inline-flex; gap: 0.4rem; justify-content: flex-end;">
-                <a class="btn-action btn-download" href="/api/backups/${encodeURIComponent(f.name)}" download>📥 Download</a>
-                <button class="btn-action btn-delete" onclick="deleteBackup('${encodeURIComponent(f.name)}')">🗑️ Delete</button>
+                <a class="btn-action btn-download" href="/api/backups/${encodeName(f.name)}" download>📥 Download</a>
+                <button class="btn-action btn-delete" onclick="deleteBackup('${encodeName(f.name)}')">🗑️ Delete</button>
               </div>
             </td>
           </tr>
@@ -642,14 +656,14 @@
         }
         tbody.innerHTML = files.map(f => `
           <tr>
-            <td style="font-family: var(--font-mono); font-weight: 500;">${f.name}</td>
+            <td style="font-family: var(--font-mono); font-weight: 500;">${escapeHtml(f.name)}</td>
             <td>${formatBytes(f.size)}</td>
             <td>${new Date(f.mod_time).toLocaleString()}</td>
             <td style="text-align: right;">
               <div style="display: inline-flex; gap: 0.4rem; justify-content: flex-end;">
-                <button class="btn-action btn-preview" onclick="previewLog('${encodeURIComponent(f.name)}')">👁️ Preview</button>
-                <a class="btn-action btn-download" href="/api/logs/${encodeURIComponent(f.name)}?download=1" download>📥 Download</a>
-                <button class="btn-action btn-delete" onclick="deleteLog('${encodeURIComponent(f.name)}')">🗑️ Delete</button>
+                <button class="btn-action btn-preview" onclick="previewLog('${encodeName(f.name)}')">👁️ Preview</button>
+                <a class="btn-action btn-download" href="/api/logs/${encodeName(f.name)}?download=1" download>📥 Download</a>
+                <button class="btn-action btn-delete" onclick="deleteLog('${encodeName(f.name)}')">🗑️ Delete</button>
               </div>
             </td>
           </tr>

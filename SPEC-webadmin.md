@@ -114,7 +114,9 @@ Firebird server or the last backup is healthy.
 
 ### `GET /api/status`
 
-No authentication. Returns operational metadata without credentials:
+No authentication. Returns operational metadata without credentials. Without
+authentication, `last_backup.files` is `null`, because file names reveal
+database names:
 
 ```json
 {
@@ -215,7 +217,8 @@ running:
 }
 ```
 
-Allowed states: `queued`, `running`, `success`, `failed`. Unknown job IDs return
+Allowed states: `queued`, `running`, `success`, `failed`, `skipped`. `skipped`
+means `backup.sh` exited 75 because another backup held the lock. Unknown job IDs return
 `404`. In-memory job history is capped (e.g. latest 50 jobs) to prevent memory
 leaks. Durable evidence remains the backup files and
 `/var/log/firebird-backup.log`.
@@ -230,12 +233,14 @@ preferred implementation is the native `flock` command:
 exec 9>/var/run/firebird-backup.lock
 flock -n 9 || {
     log "Backup lain sedang berjalan, skip"
-    exit 1
+    exit 75
 }
 ```
 
 The lock must be held until all databases and retention cleanup finish. The API
-maps a lock failure to `409`; cron logs the skip and continues normally.
+maps a lock failure seen before starting the job to `409`; a lock lost between
+that check and the script start ends the job as `skipped`. Cron logs the skip
+and continues normally.
 
 ## Process and container model
 
@@ -367,7 +372,7 @@ sequenceDiagram
             Script->>Lock: Acquire exclusive lock (flock -n 9)
             Script->>Gbak: Run backup on *.fdb / *.BJDB
             Gbak->>Disk: Write .fbk & gzip to .fbk.gz
-            Script->>Disk: Apply retention cleanup (-mtime +7)
+            Script->>Disk: Apply per-database retention after each successful backup
             Script->>Log: Append execution log
             Script->>Lock: Release lock on exit
             API->>API: Update in-memory job state (success/failed)

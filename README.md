@@ -30,7 +30,7 @@ working unchanged. Only these 3 are new:
 | Variable | Default | Description |
 |---|---|---|
 | `BACKUP_CRON` | `0 2 * * *` | Cron schedule for backups. |
-| `BACKUP_RETENTION_DAYS` | `7` | Backups older than this many days are deleted automatically. |
+| `BACKUP_RETENTION_DAYS` | `7` | Backups older than this many days are deleted automatically, per database and only after that database's backup succeeds: a database whose backups keep failing keeps its old backups. Backups of a database that no longer exists are never rotated; delete them by hand. |
 | `BACKUP_DATABASES` | (empty = auto) | Comma-separated database files (`.fdb` or `.BJDB`) to back up. Empty = auto-discover all `*.fdb` and `*.BJDB` in `/firebird/data`. |
 | `BACKUP_USER` | `SYSDBA` | Firebird user used by `gbak`. |
 | `BACKUP_ROLE` | `RDB$ADMIN` | Firebird role passed to `gbak`; grant it to `BACKUP_USER` on each database. |
@@ -125,8 +125,14 @@ Access `http://localhost:8080/` (or `/ui`) in your browser:
 - `GET /api/backups` — List all backup files.
 - `GET /api/backups/{filename}` — Download a specific backup file.
 - `GET /api/logs` — Tail latest execution logs.
-- `POST /api/backup` — Trigger asynchronous backup (`Authorization: Bearer <TOKEN>`).
-- `GET /api/backup/{job_id}` — Get progress/result of a backup job.
+- `POST /api/backup` — Trigger asynchronous backup (`Authorization: Bearer <TOKEN>`). Optional body `{"database":"mydb.fdb"}` backs up only that database.
+- `GET /api/backup/{job_id}` — Get progress/result of a backup job: `queued`, `running`, `success`, `failed`, or `skipped` (a cron backup held the lock).
+
+Security notes:
+- With only `BACKUP_API_TOKEN` set, password login is disabled; an empty password never authenticates.
+- Cookie-authenticated `POST`/`DELETE` requests must come from the UI's own origin.
+- Unauthenticated `GET /api/status` omits backup file names (they reveal database names).
+- Serve the UI behind TLS; the session cookie is marked `Secure` when the request is HTTPS or carries `X-Forwarded-Proto: https`.
 
 ## Manual backup / check status (CLI)
 
@@ -260,6 +266,9 @@ Do not use `-r overwrite` on a live database.
   online, no shutdown or database lock needed.
 - If you later need incremental backup (`nbackup`) for large databases, just
   ask and I'll add a variant.
+- `docker stop` shuts Firebird down cleanly (the wrapper stops `fbguard` and
+  waits for `fbserver`). Docker waits 10 seconds by default; the compose file
+  sets `stop_grace_period: 60s` for larger databases.
 - Make sure the `/firebird` volume (including the `backups` subfolder) is also
   backed up at the infrastructure level (VPS snapshots, etc.) — this protects
   against database corruption, not against losing the whole volume/disk.

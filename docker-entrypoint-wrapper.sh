@@ -7,6 +7,24 @@ CRON_FILE=/etc/cron.d/firebird-backup
 
 log() { echo "[backup-wrapper] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
+API_PID=""
+FB_PID=""
+STOPPING=0
+
+# Entrypoint upstream menjalankan fbguard sebagai proses anak biasa (bukan exec)
+# dan tidak memasang trap, jadi SIGTERM ke entrypoint tidak sampai ke Firebird.
+# Wrapper ini yang menjadi PID 1 dan menghentikan fbguard sendiri; fbguard lalu
+# mematikan fbserver dengan rapi.
+_term() {
+    log "Menerima sinyal terminasi, mematikan Firebird dengan rapi..."
+    STOPPING=1
+    if [ -n "$FB_PID" ]; then
+        kill -TERM "$FB_PID" 2>/dev/null || true
+    fi
+    pkill -TERM -x fbguard 2>/dev/null || true
+}
+trap _term SIGTERM SIGINT
+
 # --- Tulis konfigurasi backup ke file, supaya bisa dibaca cron job -----------
 # (proses cron tidak mewarisi environment variable container secara otomatis)
 # %q mencegah nilai seperti RDB$ADMIN diekspansi lagi saat file di-source.
@@ -34,7 +52,6 @@ log "Env backup (ubah via environment): BACKUP_CRON='${BACKUP_CRON:-0 2 * * *}' 
 cron
 
 # --- Jalankan Admin API jika diaktifkan ---------------------------------------
-API_PID=""
 if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
     if [ -z "${BACKUP_API_PASSWORD:-}" ] && [ -z "${BACKUP_API_TOKEN:-}" ]; then
         log "GAGAL: BACKUP_API_PASSWORD atau BACKUP_API_TOKEN wajib diisi saat BACKUP_API_ENABLED=true"
@@ -45,12 +62,6 @@ if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
     API_PID=$!
 fi
 
-_term() {
-    log "Menerima sinyal terminasi, mematikan proses..."
-    [ -n "$API_PID" ] && kill -TERM "$API_PID" 2>/dev/null || true
-    [ -n "$FB_PID" ] && kill -TERM "$FB_PID" 2>/dev/null || true
-}
-trap _term SIGTERM SIGINT
 # Volume lama bisa hanya berisi security2.fdb. Entrypoint upstream lalu
 # melewati init, padahal config/password belum ada.
 if [ -f /firebird/system/security2.fdb ] && [ ! -f /firebird/etc/firebird.conf ]; then
@@ -64,7 +75,8 @@ if [ -f /firebird/system/security2.fdb ] && [ ! -f /firebird/etc/firebird.conf ]
             log "GAGAL: ISC_PASSWORD wajib diisi untuk melengkapi volume lama"
             exit 1
         fi
-        printf 'ISC_USER=SYSDBA\nISC_PASSWD=%s\nISC_PASSWORD=%s\n' \
+        # %q: file ini di-source (oleh entrypoint upstream dan backup.sh).
+        printf 'ISC_USER=SYSDBA\nISC_PASSWD=%q\nISC_PASSWORD=%q\n' \
             "$ISC_PASSWORD" "$ISC_PASSWORD" > /firebird/etc/SYSDBA.password
         chmod 400 /firebird/etc/SYSDBA.password
     fi
@@ -74,15 +86,37 @@ fi
 rm -f /var/run/firebird/firebird.pid
 
 # --- Lanjut ke entrypoint asli image jacobalberty/firebird -------------------
-# Jalankan entrypoint asli di background jika API aktif agar bisa di-supervisi,
-# atau exec langsung jika API tidak diaktifkan.
-if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
-    /usr/local/firebird/docker-entrypoint.sh "$@" &
-    FB_PID=$!
-    wait "$FB_PID"
-    FB_STATUS=$?
-    [ -n "$API_PID" ] && kill -TERM "$API_PID" 2>/dev/null || true
-    exit $FB_STATUS
-else
-    exec /usr/local/firebird/docker-entrypoint.sh "$@"
+# Selalu dijalankan di background (bukan exec) supaya wrapper ini tetap PID 1,
+# menerima SIGTERM, dan menunggu Firebird benar-benar berhenti.
+if [ "$STOPPING" = 1 ]; then
+    exit 0
 fi
+/usr/local/firebird/docker-entrypoint.sh "$@" &
+FB_PID=$!
+
+# wait terputus (status >128) setiap kali trap berjalan; ulangi selama
+# entrypoint masih hidup. Bentuk if/else menjaga set -e tetap aman.
+FB_STATUS=0
+while true; do
+    if wait "$FB_PID"; then FB_STATUS=0; else FB_STATUS=$?; fi
+    kill -0 "$FB_PID" 2>/dev/null || break
+done
+
+# fbguard/fbserver bisa masih jalan sebagai yatim; tunggu sampai berhenti,
+# maks 60 detik. docker stop memberi 10 detik secara default: naikkan dengan
+# stop_grace_period (compose) atau docker stop -t untuk database besar.
+for _ in $(seq 1 120); do
+    pgrep -x fbserver >/dev/null || pgrep -x fbguard >/dev/null || break
+    sleep 0.5
+done
+
+if [ -n "$API_PID" ]; then
+    kill -TERM "$API_PID" 2>/dev/null || true
+    wait "$API_PID" 2>/dev/null || true
+fi
+
+if [ "$STOPPING" = 1 ]; then
+    log "Firebird berhenti"
+    exit 0
+fi
+exit "$FB_STATUS"
