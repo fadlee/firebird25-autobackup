@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 	_ "time/tzdata"
 
 	"github.com/fadlee/firebird25-autobackup/internal/app"
@@ -38,6 +40,7 @@ const usage = `usage:
   fbbackup verify --backup <id>
   fbbackup list [--db <file.fdb>]
   fbbackup jobs [--limit 20]
+  fbbackup export > config.json
 `
 
 func main() {
@@ -61,7 +64,11 @@ func open() (*app.App, []string, func(), error) {
 		st.Close()
 		return nil, nil, nil, fmt.Errorf("first-boot setup: %w", err)
 	}
-	return a, append(cfg.Warnings, warnings...), func() { st.Close() }, nil
+	return a, append(cfg.Warnings, warnings...), func() {
+		// Give alerts in flight a moment before the database closes.
+		a.Notifier.Close(2 * time.Second)
+		st.Close()
+	}, nil
 }
 
 type list []string
@@ -92,7 +99,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	limit := fs.Int("limit", 20, "number of jobs")
 
 	switch cmd {
-	case "serve", "run", "verify", "list", "jobs":
+	case "serve", "run", "verify", "list", "jobs", "export":
 	default:
 		fmt.Fprint(stderr, usage)
 		return exitFailed
@@ -119,8 +126,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer closeApp()
 	a.Engine.Log = log.New(stderr, "", log.LstdFlags)
+	// A one-off command sends each alert once instead of waiting to retry.
+	a.Notifier.Log, a.Notifier.Delays = a.Engine.Log, nil
 
 	switch cmd {
+	case "export":
+		cfg, err := a.Export()
+		if err != nil {
+			return fail(err)
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(cfg); err != nil {
+			return fail(err)
+		}
+		return exitOK
 	case "list":
 		return listBackups(a, dbs, stdout, fail)
 	case "jobs":

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fadlee/firebird25-autobackup/internal/engine"
+	"github.com/fadlee/firebird25-autobackup/internal/notify"
 	"github.com/fadlee/firebird25-autobackup/internal/retention"
 	"github.com/fadlee/firebird25-autobackup/internal/schedule"
 	"github.com/fadlee/firebird25-autobackup/internal/store"
@@ -23,12 +24,18 @@ const (
 
 // App is the service layer.
 type App struct {
-	Engine *engine.Engine
-	Store  *store.Store
+	Engine   *engine.Engine
+	Store    *store.Store
+	Notifier *notify.Notifier
 }
 
-// New wraps an engine.
-func New(e *engine.Engine) *App { return &App{Engine: e, Store: e.Store} }
+// New wraps an engine and connects its events to the webhooks.
+func New(e *engine.Engine) *App {
+	n := notify.New(e.Store, e.Box)
+	n.Log, n.Now = e.Log, func() time.Time { return e.Now() }
+	e.Sink = n
+	return &App{Engine: e, Store: e.Store, Notifier: n}
+}
 
 // ValidationError is a problem with what the admin entered.
 type ValidationError struct{ Msg string }
