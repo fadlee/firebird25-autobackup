@@ -68,7 +68,8 @@ func (e *Engine) Enqueue(r Request) (store.Job, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if j.PlanID > 0 {
+	explicit := j.Kind == store.KindVerify && (r.Trigger == "cli" || r.Trigger == "api" || r.Trigger == "manual")
+	if j.PlanID > 0 && !explicit {
 		pending, err := e.Store.PlanPending(j.PlanID, j.Kind)
 		if err != nil {
 			return j, err
@@ -167,6 +168,12 @@ func (e *Engine) Run(ctx context.Context) {
 			case <-time.After(time.Second):
 			}
 			continue
+		}
+		if e.Ready != nil {
+			e.Ready(ctx)
+			if ctx.Err() != nil {
+				return
+			}
 		}
 		if err := e.runNext(ctx); err != nil && ctx.Err() == nil {
 			e.Log.Printf("queue: %v", err)

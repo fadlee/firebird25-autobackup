@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -299,6 +300,7 @@ func (e *Engine) freeTimestamp(ctx context.Context, targets []target, base strin
 // log. The password is an argument, so the arguments are never logged.
 func (e *Engine) gbak(ctx context.Context, lg *jobLog, args ...string) (int, error) {
 	cmd := exec.CommandContext(ctx, e.Cfg.GbakPath, args...)
+	cmd.Env = toolEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = lg.f, lg.f
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	done := make(chan struct{})
@@ -329,6 +331,18 @@ func (e *Engine) gbak(ctx context.Context, lg *jobLog, args ...string) (int, err
 		return code, context.Cause(ctx)
 	}
 	return code, err
+}
+
+// toolEnv keeps this program's own secrets away from the tools it runs.
+func toolEnv(env []string) []string {
+	return slices.DeleteFunc(env, func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "BACKUP_SECRET_KEY", "BACKUP_UI_PASSWORD", "BACKUP_API_PASSWORD", "BACKUP_API_TOKEN", "BACKUP_PASSWORD":
+			return true
+		}
+		return false
+	})
 }
 
 type ctxReader struct {

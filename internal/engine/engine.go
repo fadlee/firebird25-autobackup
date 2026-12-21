@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -51,6 +52,9 @@ type Engine struct {
 	Now   func() time.Time
 	// S3Delays are the waits before the retries of a failed upload.
 	S3Delays []time.Duration
+	// Ready, when set, is awaited before each job (the database server may
+	// still be starting).
+	Ready func(context.Context)
 
 	mu      sync.Mutex
 	running *runningJob
@@ -162,4 +166,44 @@ type jobLog struct {
 
 func (l *jobLog) Printf(format string, args ...any) {
 	fmt.Fprintf(l.f, "%s %s\n", l.now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, args...))
+}
+
+// WaitForServer returns a Ready function that waits until addr has accepted
+// connections for settle. After limit it gives up, so that a broken server
+// still produces a failed job and its alert.
+func WaitForServer(addr string, settle, limit time.Duration, logger *log.Logger) func(context.Context) {
+	var seen bool
+	dial := func(ctx context.Context) bool {
+		c, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return false
+		}
+		c.Close()
+		return true
+	}
+	return func(ctx context.Context) {
+		if seen && dial(ctx) {
+			return
+		}
+		deadline := time.Now().Add(limit)
+		var since time.Time
+		for ctx.Err() == nil && time.Now().Before(deadline) {
+			switch {
+			case !dial(ctx):
+				since = time.Time{}
+			case since.IsZero():
+				since = time.Now()
+			case time.Since(since) >= settle:
+				seen = true
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+		if ctx.Err() == nil {
+			logger.Printf("database server at %s is not reachable, running the job anyway", addr)
+		}
+	}
 }

@@ -129,11 +129,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if *backupID <= 0 {
 			return fail(errors.New("--backup <id> is required"))
 		}
-		b, err := a.Store.Backup(*backupID)
+		req, err := a.VerifyRequest(*backupID)
 		if err != nil {
 			return fail(fmt.Errorf("backup %d: %w", *backupID, err))
 		}
-		return runJob(ctx, a, engine.Request{Kind: store.KindVerify, Trigger: "cli", PlanID: planIDOf(a, b.PlanID), Backups: []int64{b.ID}}, stdout, fail)
+		req.Trigger = "cli"
+		return runJob(ctx, a, req, stdout, fail)
 	}
 
 	req := engine.Request{Trigger: "cli"}
@@ -153,14 +154,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return fail(errors.New("use either --plan, or --db with optional --dest"))
 	}
 	return runJob(ctx, a, req, stdout, fail)
-}
-
-// planIDOf is 0 when the plan of a backup is gone.
-func planIDOf(a *app.App, id int64) int64 {
-	if _, err := a.Store.Plan(id); err != nil {
-		return 0
-	}
-	return id
 }
 
 func findPlan(a *app.App, ref string) (store.Plan, error) {
