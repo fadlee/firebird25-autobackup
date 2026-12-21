@@ -93,8 +93,12 @@ func (e *Engine) Cancel(id int64) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.running != nil && e.running.id == id {
-		e.running.cancel(errCanceled)
-		return nil
+		// execute records the final status before running is cleared, so a
+		// job that already finished is no longer cancellable.
+		if j, err := e.Store.Job(id); err != nil || j.Status == store.Running {
+			e.running.cancel(errCanceled)
+			return nil
+		}
 	}
 	err := e.Store.CancelQueued(id, errCanceled.Error())
 	if errors.Is(err, store.ErrNotFound) {
