@@ -6,11 +6,8 @@ Dokumentasi pengguna: [README.md](README.md).
 ## Status
 
 - Phase 1 **selesai** (M1–M7) di branch `feat/fbbackup`; commit kode terakhir
-  `b5d6540`.
-- **Draft PR:** https://github.com/fadlee/firebird25-autobackup/pull/1. CI
-  menemukan race di `Engine.Cancel` (sudah diperbaiki) dan kegagalan backup di
-  image lama pada uji upgrade (test sekarang mengulang dan mencetak log `gbak`).
-  Cek hasil run terbaru dengan `gh pr checks 1`.
+  `7453817`, CI hijau (unit dan integration, amd64).
+- **Draft PR:** https://github.com/fadlee/firebird25-autobackup/pull/1.
 - Branch dibuat dari `docs/spec-v2`, jadi juga membawa `962782d` (fix admin API
   lama) dan `e6f44cf` (spec), yang belum ada di `main`.
 - `go vet` dan `go test -race ./...` lulus; `tests/integration.sh` lulus penuh
@@ -28,7 +25,6 @@ Dokumentasi pengguna: [README.md](README.md).
 
 Tidak ada item Phase 1 yang belum dikerjakan. Yang **belum diuji**:
 
-- amd64 dan workflow CI yang baru (`.github/workflows/ci.yml` belum pernah jalan);
 - AWS S3 asli;
 - Telegram, Slack, Discord, Google Chat asli (Telegram baru ke server tiruan);
 - reverse proxy dengan TLS;
@@ -88,6 +84,8 @@ docker run --rm -v "$PWD:/mnt:ro" koalaman/shellcheck:stable -S warning \
 
 ## Jebakan di mesin ini
 
+- Branch ini pernah dikerjakan dua sesi sekaligus. `git fetch` sebelum mulai
+  dan sebelum push.
 - Disk host hampir penuh (sekitar 3 GiB). Saat penuh, VM Docker (`kiri`) jadi
   read-only; perbaiki dengan melegakan ruang lalu `kiri engine restart`. Cek
   `df -h /System/Volumes/Data` sebelum build.
