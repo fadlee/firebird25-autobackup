@@ -233,7 +233,7 @@ func (e *Engine) backupOne(ctx context.Context, j *store.Job, plan *store.Plan, 
 }
 
 // makeStaging creates the job folder. The staging root stays traversable so
-// that fbserver can reach a verification folder below it.
+// that the Firebird server can reach a verification folder below it.
 func (e *Engine) makeStaging(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o711); err != nil {
 		return err

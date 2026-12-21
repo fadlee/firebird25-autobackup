@@ -104,7 +104,7 @@ is enabled.
 ```
 docker-entrypoint-wrapper.sh (PID 1, bash, trimmed)
 ├── fbbackup serve       restarted with backoff (1 s → 60 s) if it exits
-└── jacobalberty docker-entrypoint.sh → fbguard → fbserver
+└── base image docker-entrypoint.sh → fbguard → fb_smp_server
 ```
 
 The wrapper keeps its current responsibilities: completing a partial legacy
@@ -118,7 +118,7 @@ jobs, cancels the running `gbak` (removing its staging files), marks the job
 
 `fbbackup` runs as root, like cron does today. The staging folder must be
 writable by the `firebird` user, because `gbak -c` (verification) creates the
-database through `fbserver`.
+database through `fb_smp_server`.
 
 The Dockerfile drops `cron`, `backup.sh`, and the `admin-api` binary, and adds
 `fbbackup`.

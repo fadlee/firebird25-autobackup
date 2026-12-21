@@ -1,7 +1,7 @@
-# Auto-backup for jacobalberty/firebird:v2.5.9-ss
+# Auto-backup for ghcr.io/fadlee/firebird25:v2.5.9-sc
 
 This is **not** a new Firebird image. It adds `fbbackup`, a single Go binary,
-on top of `jacobalberty/firebird:v2.5.9-ss`: scheduled `gbak` backups to local
+on top of `ghcr.io/fadlee/firebird25:v2.5.9-sc`: scheduled `gbak` backups to local
 folders and S3-compatible storage, retention, restore verification, alerts and
 a web UI. The upstream entrypoint is only wrapped, so SYSDBA setup, database
 auto-creation and auto-restore from `/firebird/restore` work as before.
@@ -23,7 +23,7 @@ Open `http://localhost:8080/` and log in. On first start a plan named
 
 ## Environment variables
 
-All variables of the jacobalberty image (`ISC_PASSWORD`, `FIREBIRD_DATABASE`,
+All variables of the base image (`ISC_PASSWORD`, `FIREBIRD_DATABASE`,
 `TZ`, ...) keep working.
 
 | Variable | Default | Description |

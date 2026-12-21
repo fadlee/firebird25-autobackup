@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# Adds fbbackup (scheduled backups with a web UI) to the battle-tested
-# jacobalberty/firebird:v2.5.9-ss image without changing how Firebird is set
+# Adds fbbackup (scheduled backups with a web UI) to the SuperClassic
+# ghcr.io/fadlee/firebird25:v2.5.9-sc image without changing how Firebird is set
 # up: its original entrypoint still does everything (SYSDBA, database creation,
-# restore from /firebird/restore, fbguard).
+# fbguard), then runs it as the firebird user.
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 ARG TARGETOS
 ARG TARGETARCH
@@ -15,7 +15,7 @@ COPY internal/ internal/
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/fbbackup ./cmd/fbbackup
 
-FROM jacobalberty/firebird:v2.5.9-ss
+FROM ghcr.io/fadlee/firebird25:v2.5.9-sc
 
 USER root
 

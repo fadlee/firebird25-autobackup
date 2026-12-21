@@ -153,7 +153,7 @@ func (e *Engine) verifyOne(ctx context.Context, j *store.Job, item *store.JobIte
 		return err
 	}
 	defer os.RemoveAll(dir)
-	// gbak -c creates the database through fbserver, which runs as "firebird".
+	// gbak -c creates the database through the server, which runs as "firebird".
 	if u, err := user.Lookup("firebird"); err == nil && os.Geteuid() == 0 {
 		uid, _ := strconv.Atoi(u.Uid)
 		gid, _ := strconv.Atoi(u.Gid)
