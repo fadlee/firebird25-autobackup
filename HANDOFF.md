@@ -13,13 +13,13 @@ Dokumentasi pengguna: [README.md](README.md).
 - `go vet` dan `go test -race ./...` lulus; `tests/integration.sh` lulus penuh
   (arm64, lokal).
 - `HANDOFF.md` ini ikut di-commit. Hapus sebelum merge.
+- Target rollback sudah dirilis: tag `v1.4.6` (di `962782d`, rilis bash
+  terakhir), image `ghcr.io/fadlee/firebird25-autobackup:1.4.6`. `latest`
+  menunjuk ke sana sampai ada tag rilis baru.
 
 ## Menunggu keputusan pemilik repo
 
 1. PR masih draft; menandainya siap review atau merge diputuskan pemilik repo.
-2. **Sebelum merge:** tag `v1.x` terakhir (git dan registry) dari commit bash
-   yang memuat `962782d`, untuk rollback. Belum ada tag yang memuatnya
-   (`v1.4.5` tidak).
 
 ## Sisa pekerjaan
 
