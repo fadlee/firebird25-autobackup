@@ -348,8 +348,7 @@ waitfor 120 "Firebird in the old image" old_up
 # The v1 script runs right after Firebird first accepts a connection; retry
 # while the old image finishes starting, and show gbak's log when it keeps failing.
 old_backup() {
-    local try
-    for try in 1 2 3 4 5 6; do
+    for _ in 1 2 3 4 5 6; do
         docker exec "$OLD" /usr/local/bin/backup.sh && return 0
         docker exec "$OLD" sh -c 'tail -n 20 /firebird/backups/*.log' >&2 || true
         sleep 5

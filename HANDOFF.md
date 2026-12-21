@@ -7,9 +7,10 @@ Dokumentasi pengguna: [README.md](README.md).
 
 - Phase 1 **selesai** (M1–M7) di branch `feat/fbbackup`; commit kode terakhir
   `b5d6540`.
-- **Draft PR:** https://github.com/fadlee/firebird25-autobackup/pull/1. Run CI
-  pertama gagal karena race di `Engine.Cancel`, sudah diperbaiki; cek hasil run
-  terbaru dengan `gh pr checks 1`.
+- **Draft PR:** https://github.com/fadlee/firebird25-autobackup/pull/1. CI
+  menemukan race di `Engine.Cancel` (sudah diperbaiki) dan kegagalan backup di
+  image lama pada uji upgrade (test sekarang mengulang dan mencetak log `gbak`).
+  Cek hasil run terbaru dengan `gh pr checks 1`.
 - Branch dibuat dari `docs/spec-v2`, jadi juga membawa `962782d` (fix admin API
   lama) dan `e6f44cf` (spec), yang belum ada di `main`.
 - `go vet` dan `go test -race ./...` lulus; `tests/integration.sh` lulus penuh
