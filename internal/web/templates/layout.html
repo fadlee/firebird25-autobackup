@@ -1,0 +1,32 @@
+{{define "head"}}<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:,">{{end}}
+
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>{{.Title}} · fbbackup</title>
+<script src="/static/htmx.min.js"></script>
+<script src="/static/app.js" defer></script>
+<script src="/static/alpine.min.js" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'>
+<header>
+  <a class="brand" href="/">fbbackup</a>
+  <nav>
+    {{range $item := navItems}}<a href="{{index $item 1}}"{{if eq (index $item 0) $.Nav}} class="on" aria-current="page"{{end}}>{{index $item 2}}</a>{{end}}
+  </nav>
+  {{if .User}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Log out {{.User}}</button></form>{{end}}
+</header>
+<main>
+  <h1>{{.Title}}</h1>
+  {{with .Flash}}<p class="flash {{if .Error}}bad{{else}}ok{{end}}" role="status">{{.Text}}</p>{{end}}
+  {{with .Error}}<p class="flash bad" role="alert">{{.}}</p>{{end}}
+  {{template "content" .}}
+</main>
+</body>
+</html>{{end}}
+
+{{define "status"}}<span class="badge {{if or (eq . "succeeded") (eq . "ok")}}ok{{else if or (eq . "failed") (eq . "timeout")}}bad{{else if or (eq . "partial") (eq . "cancelled") (eq . "skipped")}}warn{{else}}muted{{end}}">{{.}}</span>{{end}}

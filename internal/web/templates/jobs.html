@@ -1,0 +1,18 @@
+{{define "content"}}
+{{$d := .Data}}
+<form method="get" action="/jobs" class="row">
+  <label>Plan <select name="plan"><option value="">All</option>{{range $d.Plans}}<option value="{{.ID}}"{{if eq .ID $d.Filter.PlanID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>Status <select name="status"><option value="">All</option>{{range $d.Statuses}}<option{{if eq . $d.Filter.Status}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>Kind <select name="kind"><option value="">All</option><option{{if eq $d.Filter.Kind "backup"}} selected{{end}}>backup</option><option{{if eq $d.Filter.Kind "verify"}} selected{{end}}>verify</option></select></label>
+  <button>Filter</button>
+</form>
+<section class="card scroll"><table>
+  <thead><tr><th>Job</th><th>Kind</th><th>Plan</th><th>Trigger</th><th>Status</th><th>Queued</th><th>Duration</th><th>Note</th></tr></thead>
+  <tbody>
+  {{range $d.Jobs}}<tr>
+    <td><a href="/jobs/{{.ID}}">#{{.ID}}</a></td><td>{{.Kind}}</td><td>{{if .PlanName}}{{.PlanName}}{{else}}<span class="muted">ad hoc</span>{{end}}</td>
+    <td>{{.Trigger}}</td><td>{{template "status" .Status}}</td><td>{{time $.Loc .QueuedAt}}</td><td>{{duration .StartedAt .FinishedAt}}</td><td>{{.Error}}</td>
+  </tr>{{else}}<tr><td colspan="8" class="muted">No jobs.</td></tr>{{end}}
+  </tbody>
+</table></section>
+{{end}}

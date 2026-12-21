@@ -1,0 +1,56 @@
+{{define "content"}}
+{{$d := .Data}}{{$s := $d.Settings}}
+<form method="post" action="/settings" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Timezone <input name="timezone" value="{{$s.Timezone}}" required></label>
+  <label>Server name (in alerts) <input name="server_name" value="{{$s.ServerName}}"></label>
+  <label>Base URL (for links in alerts) <input name="base_url" value="{{$s.BaseURL}}" placeholder="https://backup.example.com"></label>
+  <label>Alert language <select name="alert_language">
+    <option value="en"{{if eq $s.AlertLanguage "en"}} selected{{end}}>English</option>
+    <option value="id"{{if eq $s.AlertLanguage "id"}} selected{{end}}>Indonesian</option>
+  </select></label>
+  <label>Staging folder <input name="staging_dir" value="{{$s.StagingDir}}"></label>
+  <label>Disk factor (free space needed per database size) <input name="disk_factor" inputmode="decimal" value="{{$s.DiskFactor}}"></label>
+  <label>Disk warning below (% free) <input name="disk_low_percent" inputmode="decimal" value="{{$s.DiskLowPercent}}"></label>
+  <label>Keep job and audit history (days) <input type="number" name="history_days" min="1" value="{{$s.HistoryDays}}"></label>
+  <button class="primary">Save settings</button>
+</form>
+
+<section class="card">
+  <h2>Firebird login</h2>
+  {{if $d.FirebirdErr}}<p class="flash bad">{{$d.FirebirdErr}}</p>{{else}}<p>{{$d.Firebird}}</p>{{end}}
+  <p class="muted">Set with BACKUP_USER, BACKUP_PASSWORD and BACKUP_ROLE; not editable here.</p>
+  <p>Secret key: {{if $d.KeyReady}}<span class="badge ok">configured</span>{{else}}<span class="badge warn">BACKUP_SECRET_KEY not set</span>{{end}}</p>
+</section>
+
+<section class="card">
+  <h2>API tokens</h2>
+  {{with $d.NewToken}}<div class="flash ok"><p>Copy this token now; it is not shown again.</p><textarea id="new-token" readonly rows="2">{{.}}</textarea><button type="button" data-copy="new-token">Copy</button></div>{{end}}
+  <div class="scroll"><table><tbody>
+    {{range $d.Tokens}}<tr><td>{{.Name}}</td><td class="muted">created {{time $.Loc .CreatedAt}}</td><td class="muted">last used {{time $.Loc .LastUsedAt}}</td>
+    <td>{{if .RevokedAt.IsZero}}<form method="post" action="/settings/tokens/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Revoke</button></form>{{else}}<span class="badge muted">revoked</span>{{end}}</td></tr>
+    {{else}}<tr><td class="muted">No tokens.</td></tr>{{end}}
+  </tbody></table></div>
+  <form method="post" action="/settings/tokens" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Name <input name="name" required maxlength="80"></label><button>Create token</button></form>
+</section>
+
+<section class="card">
+  <h2>Configuration</h2>
+  <p><a class="button" href="/settings/export">Export as JSON</a> <span class="muted">Secrets are not included.</span></p>
+  <form method="post" action="/settings/import" enctype="multipart/form-data" class="row" x-data="{typed: ''}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>File <input type="file" name="file" accept="application/json,.json" required></label>
+    <label>Type <code>import</code> <input name="confirm" x-model="typed" autocomplete="off"></label>
+    <button :disabled="typed !== 'import'">Import</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Legacy backups</h2>
+  <p class="muted">Add backups made by the old script to the catalog, so that retention applies to them.</p>
+  <form method="get" action="/settings/legacy" class="row">
+    <label>Local destination <select name="destination">{{range $d.Destinations}}<option value="{{.ID}}">{{.Name}} ({{.Config.Path}})</option>{{end}}</select></label>
+    <button>Scan</button>
+  </form>
+</section>
+{{end}}

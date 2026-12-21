@@ -1,0 +1,26 @@
+{{define "content"}}
+<p class="muted">Found in {{.Data.Folder}} (*.fdb and *.BJDB).</p>
+<form method="post" action="/databases/backup">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <section class="card scroll"><table>
+    <thead><tr><th></th><th>Database</th><th>Size</th><th>Modified</th><th>Plans</th><th>Last successful backup</th><th></th></tr></thead>
+    <tbody>
+    {{range .Data.Databases}}<tr>
+      <td><input type="checkbox" name="db" value="{{.Name}}" aria-label="Select {{.Name}}"></td>
+      <td>{{.Name}}</td><td>{{bytes .Size}}</td><td>{{time $.Loc .ModTime}}</td>
+      <td>{{join .Plans ", "}}{{if not .Plans}}<span class="badge warn">none</span>{{end}}</td>
+      <td>{{range .Last}}<div>{{.Destination}}: {{time $.Loc .Time}}</div>{{else}}—{{end}}</td>
+      <td>{{if .Stale}}<span class="badge bad">stale</span>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="7" class="muted">No database found.</td></tr>{{end}}
+    </tbody>
+  </table></section>
+  <section class="card">
+    <h2>Back up now</h2>
+    <fieldset><legend>Destinations</legend>
+      {{range $i, $d := .Data.Destinations}}<label class="check"><input type="checkbox" name="dest" value="{{$d.ID}}"{{if eq $i 0}} checked{{end}}> {{$d.Name}} <span class="muted">{{$d.Kind}}</span></label>{{end}}
+    </fieldset>
+    <button class="primary">Back up selected databases</button>
+    <p class="muted">Ad hoc backups are not removed by any retention rule.</p>
+  </section>
+</form>
+{{end}}

@@ -1,88 +1,118 @@
 #!/bin/bash
+# PID 1 of the container: starts fbbackup (restarting it if it exits), starts
+# Firebird through the upstream entrypoint, and shuts both down cleanly.
 set -euo pipefail
 
-ENV_FILE=/etc/firebird-backup.env
-LOG_DIR=/var/log
-CRON_FILE=/etc/cron.d/firebird-backup
+FBBACKUP_BIN="${FBBACKUP_BIN:-/usr/local/bin/fbbackup}"
 
 log() { echo "[backup-wrapper] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
-# --- Tulis konfigurasi backup ke file, supaya bisa dibaca cron job -----------
-# (proses cron tidak mewarisi environment variable container secara otomatis)
-# %q mencegah nilai seperti RDB$ADMIN diekspansi lagi saat file di-source.
-printf 'BACKUP_RETENTION_DAYS=%q\nBACKUP_DATABASES=%q\nBACKUP_ROLE=%q\nexport TZ=%q\n' \
-    "${BACKUP_RETENTION_DAYS:-7}" \
-    "${BACKUP_DATABASES:-}" \
-    "${BACKUP_ROLE:-RDB\$ADMIN}" \
-    "${TZ:-UTC}" > "$ENV_FILE"
-# Kredensial backup ditulis shell-escaped; password tidak pernah ditampilkan di log.
-printf 'BACKUP_USER=%q\nBACKUP_PASSWORD=%q\n' "${BACKUP_USER:-}" "${BACKUP_PASSWORD:-}" >> "$ENV_FILE"
-chmod 600 "$ENV_FILE"
+SUPERVISOR_PID=""
+FB_PID=""
+STOPPING=0
 
-# --- Pasang jadwal cron -------------------------------------------------------
-touch "${LOG_DIR}/firebird-backup.log"
-echo "${BACKUP_CRON:-0 2 * * *} root /usr/local/bin/backup.sh >> ${LOG_DIR}/firebird-backup.log 2>&1" > "$CRON_FILE"
-chmod 0644 "$CRON_FILE"
-log "Jadwal auto-backup: ${BACKUP_CRON:-0 2 * * *} (retensi ${BACKUP_RETENTION_DAYS:-7} hari)"
-if [ -n "${BACKUP_PASSWORD:-}" ]; then
-    BACKUP_PASSWORD_STATUS=diset
-else
-    BACKUP_PASSWORD_STATUS=dari-SYSDBA.password
-fi
-log "Env backup (ubah via environment): BACKUP_CRON='${BACKUP_CRON:-0 2 * * *}' (jadwal) | BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-7} (hari) | BACKUP_DATABASES='${BACKUP_DATABASES:-}' (kosong=semua *.fdb) | BACKUP_USER='${BACKUP_USER:-SYSDBA}' | BACKUP_ROLE='${BACKUP_ROLE:-RDB\$ADMIN}' | BACKUP_PASSWORD=${BACKUP_PASSWORD_STATUS} | TZ='${TZ:-UTC}'"
+# Keeps "fbbackup serve" running, with a backoff from 1 s to 60 s. SIGTERM is
+# forwarded to fbbackup, which cancels a running gbak and exits within 10 s.
+supervise() {
+    local delay=1 child="" stop=0 status started
+    trap 'stop=1; [ -n "$child" ] && kill -TERM "$child" 2>/dev/null || true' TERM
+    trap '' INT
+    while [ "$stop" = 0 ]; do
+        started=$SECONDS
+        "$FBBACKUP_BIN" serve &
+        child=$!
+        # wait returns early when the trap runs; wait again until it is gone.
+        while true; do
+            if wait "$child"; then status=0; else status=$?; fi
+            kill -0 "$child" 2>/dev/null || break
+        done
+        child=""
+        [ "$stop" = 0 ] || break
+        if (( SECONDS - started > 60 )); then delay=1; fi
+        log "fbbackup exited with status ${status}; restarting in ${delay}s"
+        sleep "$delay" &
+        wait $! || true
+        delay=$(( delay * 2 > 60 ? 60 : delay * 2 ))
+    done
+}
 
-cron
-
-# --- Jalankan Admin API jika diaktifkan ---------------------------------------
-API_PID=""
-if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
-    if [ -z "${BACKUP_API_PASSWORD:-}" ] && [ -z "${BACKUP_API_TOKEN:-}" ]; then
-        log "GAGAL: BACKUP_API_PASSWORD atau BACKUP_API_TOKEN wajib diisi saat BACKUP_API_ENABLED=true"
-        exit 1
+stop_supervisor() {
+    if [ -n "$SUPERVISOR_PID" ]; then
+        kill -TERM "$SUPERVISOR_PID" 2>/dev/null || true
+        wait "$SUPERVISOR_PID" 2>/dev/null || true
+        SUPERVISOR_PID=""
     fi
-    log "Menjalankan Admin API pada port ${BACKUP_API_PORT:-8080} (User: ${BACKUP_API_USER:-admin})"
-    /usr/local/bin/admin-api &
-    API_PID=$!
-fi
+}
 
+# The upstream entrypoint runs fbguard as an ordinary child (no exec) and traps
+# nothing, so SIGTERM sent to it never reaches Firebird. This wrapper stops
+# fbbackup first, then fbguard, which shuts fbserver down cleanly.
 _term() {
-    log "Menerima sinyal terminasi, mematikan proses..."
-    [ -n "$API_PID" ] && kill -TERM "$API_PID" 2>/dev/null || true
-    [ -n "$FB_PID" ] && kill -TERM "$FB_PID" 2>/dev/null || true
+    log "Termination signal received, stopping fbbackup and Firebird..."
+    STOPPING=1
+    stop_supervisor
+    if [ -n "$FB_PID" ]; then
+        kill -TERM "$FB_PID" 2>/dev/null || true
+    fi
+    pkill -TERM -x fbguard 2>/dev/null || true
 }
 trap _term SIGTERM SIGINT
-# Volume lama bisa hanya berisi security2.fdb. Entrypoint upstream lalu
-# melewati init, padahal config/password belum ada.
+
+# A legacy volume may contain only security2.fdb. The upstream entrypoint then
+# skips initialisation although config and password are missing.
 if [ -f /firebird/system/security2.fdb ] && [ ! -f /firebird/etc/firebird.conf ]; then
-    log "Volume Firebird tidak lengkap: melengkapi konfigurasi dari skeleton"
+    log "Incomplete Firebird volume: completing the configuration from the skeleton"
     mkdir -p /firebird/etc
     for file in /usr/local/firebird/skel/etc/*; do
         [ "$(basename "$file")" = SYSDBA.password ] || cp -n "$file" /firebird/etc/
     done
     if [ ! -f /firebird/etc/SYSDBA.password ]; then
         if [ -z "${ISC_PASSWORD:-}" ]; then
-            log "GAGAL: ISC_PASSWORD wajib diisi untuk melengkapi volume lama"
+            log "FAILED: ISC_PASSWORD is required to complete a legacy volume"
             exit 1
         fi
-        printf 'ISC_USER=SYSDBA\nISC_PASSWD=%s\nISC_PASSWORD=%s\n' \
+        # %q: this file is sourced by the upstream entrypoint.
+        printf 'ISC_USER=SYSDBA\nISC_PASSWD=%q\nISC_PASSWORD=%q\n' \
             "$ISC_PASSWORD" "$ISC_PASSWORD" > /firebird/etc/SYSDBA.password
         chmod 400 /firebird/etc/SYSDBA.password
     fi
 fi
 
-# Volume lama juga dapat berisi pidfile stale dari container sebelumnya.
+# A legacy volume may also hold a stale pidfile from an earlier container.
 rm -f /var/run/firebird/firebird.pid
 
-# --- Lanjut ke entrypoint asli image jacobalberty/firebird -------------------
-# Jalankan entrypoint asli di background jika API aktif agar bisa di-supervisi,
-# atau exec langsung jika API tidak diaktifkan.
-if [ "${BACKUP_API_ENABLED:-false}" = "true" ]; then
-    /usr/local/firebird/docker-entrypoint.sh "$@" &
-    FB_PID=$!
-    wait "$FB_PID"
-    FB_STATUS=$?
-    [ -n "$API_PID" ] && kill -TERM "$API_PID" 2>/dev/null || true
-    exit $FB_STATUS
-else
-    exec /usr/local/firebird/docker-entrypoint.sh "$@"
+if [ "$STOPPING" = 1 ]; then
+    exit 0
 fi
+# fbbackup waits for port 3050 before running a job, so it can start first.
+supervise &
+SUPERVISOR_PID=$!
+
+# Always in the background (no exec), so this wrapper stays PID 1, receives
+# SIGTERM and waits until Firebird has really stopped.
+/usr/local/firebird/docker-entrypoint.sh "$@" &
+FB_PID=$!
+
+# wait is interrupted (status >128) whenever the trap runs; repeat while the
+# entrypoint is alive. The if/else form keeps set -e happy.
+FB_STATUS=0
+while true; do
+    if wait "$FB_PID"; then FB_STATUS=0; else FB_STATUS=$?; fi
+    kill -0 "$FB_PID" 2>/dev/null || break
+done
+
+# fbguard/fbserver may still be running as orphans; wait up to 60 s. docker
+# stop allows 10 s by default: raise it with stop_grace_period (compose) or
+# docker stop -t.
+for _ in $(seq 1 120); do
+    pgrep -x fbserver >/dev/null || pgrep -x fbguard >/dev/null || break
+    sleep 0.5
+done
+
+stop_supervisor
+
+if [ "$STOPPING" = 1 ]; then
+    log "Firebird stopped"
+    exit 0
+fi
+exit "$FB_STATUS"

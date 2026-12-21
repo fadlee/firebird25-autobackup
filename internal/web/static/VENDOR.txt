@@ -1,0 +1,3 @@
+htmx.min.js    htmx.org 2.0.11 (0BSD)
+alpine.min.js  alpinejs 3.17.6 (MIT)
+Downloaded from cdn.jsdelivr.net/npm; no CDN is used at runtime.

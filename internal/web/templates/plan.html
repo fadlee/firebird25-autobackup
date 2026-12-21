@@ -1,0 +1,94 @@
+{{define "cron"}}{{with .Error}}<span class="bad">{{.}}</span>{{else}}<span class="muted">Next runs:</span><ul>{{range .Data}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end}}
+
+{{define "previewList"}}{{range .}}
+  <p><strong>{{.Destination}}:</strong> {{len .Backups}} backup(s) will be deleted by the next run.</p>
+  {{with .Backups}}<ul class="files">{{range .}}<li>{{.Key}}</li>{{end}}</ul>{{end}}
+{{end}}{{end}}
+
+{{define "preview"}}{{with .Error}}<p class="bad">{{.}}</p>{{else}}{{template "previewList" .Data}}{{if not .Data}}<p class="muted">Choose a destination first.</p>{{end}}{{end}}{{end}}
+
+{{define "content"}}
+{{$f := .Data}}{{$p := $f.Plan}}
+<form method="post" action="/plans/{{if $p.ID}}{{$p.ID}}{{else}}new{{end}}" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if $f.Confirm}}<div class="flash warn">
+    <p><strong>Saving this rule changes what gets deleted.</strong> Nothing is deleted now; the next successful run applies it.</p>
+    {{template "previewList" $f.Confirm}}
+    <button class="primary" name="confirmed" value="1">Save anyway</button>
+  </div>{{end}}
+  <label>Name <input name="name" value="{{$p.Name}}" required maxlength="100"></label>
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{if $p.Enabled}} checked{{end}}> Enabled</label>
+
+  <fieldset data-mode="{{if $f.All}}all{{else}}some{{end}}" x-data="{mode: $el.dataset.mode}"><legend>Databases</legend>
+    <label class="check"><input type="radio" name="dbmode" value="all" x-model="mode"{{if $f.All}} checked{{end}}> All, including new ones</label>
+    <label class="check"><input type="radio" name="dbmode" value="some" x-model="mode"{{if not $f.All}} checked{{end}}> Selected</label>
+    <div class="indent" x-show="mode === 'some'">
+      {{range $f.Databases}}<label class="check"><input type="checkbox" name="databases" value="{{.Name}}"{{if .Checked}} checked{{end}}> {{.Name}}{{if .Missing}} <span class="badge bad">file not found</span>{{end}}</label>
+      {{else}}<p class="muted">No database found.</p>{{end}}
+    </div>
+  </fieldset>
+
+  <fieldset><legend>Schedule</legend>
+    <label>Preset
+      <select x-data @change="if ($el.value) { const c = document.getElementById('cron'); c.value = $el.value; htmx.trigger(c, 'input') }">
+        <option value="">Choose…</option>
+        {{range $f.Presets}}<option value="{{.Cron}}">{{.Label}}</option>{{end}}
+      </select></label>
+    <label>Cron (minute hour day month weekday)
+      <input id="cron" name="cron" value="{{$p.Cron}}" required hx-get="/ui/cron" hx-include="[name='timezone']" hx-target="#cron-preview" hx-trigger="load, input changed delay:400ms"></label>
+    <label>Timezone <input name="timezone" value="{{$p.Timezone}}" placeholder="global setting, e.g. Asia/Jakarta"></label>
+    <div id="cron-preview"></div>
+    <label>Catch-up window (hours) <input type="number" name="catchup_hours" min="0" max="744" value="{{$p.CatchupHours}}"></label>
+    <label>Timeout (minutes) <input type="number" name="timeout_minutes" min="1" value="{{$p.TimeoutMinutes}}"></label>
+    <label>Stale after (hours, 0 = twice the interval, at least 26) <input type="number" name="stale_hours" min="0" value="{{$p.StaleHours}}"></label>
+  </fieldset>
+
+  <fieldset><legend>Destinations and retention</legend>
+    {{range $f.Destinations}}
+    <div class="dest" data-on="{{if .Checked}}1{{end}}" data-mode="{{if eq .Retention.Mode "simple"}}simple{{else}}gfs{{end}}" x-data="{on: $el.dataset.on === '1', mode: $el.dataset.mode}">
+      <label class="check"><input type="checkbox" name="dest" value="{{.ID}}" x-model="on"{{if .Checked}} checked{{end}}> <strong>{{.Name}}</strong> <span class="muted">{{.Kind}}</span></label>
+      <div class="indent" x-show="on">
+        <label>Rule <select name="mode_{{.ID}}" x-model="mode">
+          <option value="gfs"{{if ne .Retention.Mode "simple"}} selected{{end}}>Daily / weekly / monthly</option>
+          <option value="simple"{{if eq .Retention.Mode "simple"}} selected{{end}}>Keep for N days</option>
+        </select></label>
+        <div class="row" x-show="mode === 'simple'"><label>Days <input type="number" min="0" name="days_{{.ID}}" value="{{.Retention.Days}}"></label></div>
+        <div class="row" x-show="mode === 'gfs'">
+          <label>Keep all (days) <input type="number" min="0" name="keep_all_days_{{.ID}}" value="{{.Retention.KeepAllDays}}"></label>
+          <label>Daily <input type="number" min="0" name="daily_{{.ID}}" value="{{.Retention.Daily}}"></label>
+          <label>Weekly <input type="number" min="0" name="weekly_{{.ID}}" value="{{.Retention.Weekly}}"></label>
+          <label>Monthly <input type="number" min="0" name="monthly_{{.ID}}" value="{{.Retention.Monthly}}"></label>
+        </div>
+        <label>Always keep the last <input type="number" min="0" name="keep_last_{{.ID}}" value="{{.Retention.KeepLast}}"></label>
+      </div>
+    </div>
+    {{else}}<p class="muted">Add a destination first.</p>{{end}}
+    {{if $p.ID}}<button type="button" hx-post="/plans/{{$p.ID}}/preview" hx-target="#preview">Preview what would be deleted</button>
+    <div id="preview"></div>{{end}}
+    <p class="muted">The newest successful backup of each database is never deleted.</p>
+  </fieldset>
+
+  <fieldset><legend>Restore verification</legend>
+    <label>Verify <select name="verify_mode">
+      <option value="weekly"{{if eq $p.VerifyMode "weekly"}} selected{{end}}>Weekly (the newest backup)</option>
+      <option value="every"{{if eq $p.VerifyMode "every"}} selected{{end}}>After every backup</option>
+      <option value="off"{{if eq $p.VerifyMode "off"}} selected{{end}}>Off</option>
+    </select></label>
+    <label>Weekly schedule <input name="verify_cron" value="{{$p.VerifyCron}}" hx-get="/ui/cron" hx-include="[name='timezone']" hx-target="#verify-preview" hx-trigger="input changed delay:400ms"></label>
+    <div id="verify-preview"></div>
+  </fieldset>
+  <button class="primary">Save plan</button>
+</form>
+
+{{if $p.ID}}
+<section class="card">
+  <h2>Run or delete</h2>
+  <form method="post" action="/plans/{{$p.ID}}/run"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Run now</button> <span class="muted">uses the saved plan</span></form>
+  <form method="post" action="/plans/{{$p.ID}}/delete" class="row" data-expect="{{$p.Name}}" x-data="{typed: ''}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Type <code>{{$p.Name}}</code> to delete <input name="confirm" x-model="typed" autocomplete="off"></label>
+    <button class="danger" :disabled="typed !== $root.dataset.expect">Delete plan</button>
+  </form>
+</section>
+{{end}}
+{{end}}

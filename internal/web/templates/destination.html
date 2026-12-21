@@ -1,0 +1,48 @@
+{{define "test"}}{{with .Error}}<p class="flash bad">{{.}}</p>{{else}}<p class="flash ok">Connection works: a probe file was written, read and deleted.</p>{{end}}{{end}}
+
+{{define "content"}}
+{{$f := .Data}}
+<form method="post" action="/destinations/{{if $f.ID}}{{$f.ID}}{{else}}new{{end}}" class="card" data-kind="{{$f.Kind}}" x-data="{kind: $el.dataset.kind}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{$f.ID}}">
+  <label>Name <input name="name" value="{{$f.Name}}" required maxlength="100"></label>
+  {{if $f.ID}}<p>Kind: <strong>{{$f.Kind}}</strong></p><input type="hidden" name="kind" value="{{$f.Kind}}">
+  {{else}}<label>Kind <select name="kind" x-model="kind">
+    <option value="s3"{{if eq $f.Kind "s3"}} selected{{end}}>S3-compatible storage</option>
+    <option value="local"{{if eq $f.Kind "local"}} selected{{end}}>Local folder (also NFS/SMB mounts)</option>
+  </select></label>{{end}}
+
+  <fieldset x-show="kind === 'local'"><legend>Folder</legend>
+    <label>Absolute path <input name="path" value="{{$f.Config.Path}}" placeholder="/mnt/nas/firebird"></label>
+  </fieldset>
+
+  <fieldset x-show="kind === 's3'"><legend>S3</legend>
+    {{if not $f.KeyReady}}<p class="flash warn">BACKUP_SECRET_KEY is not set, so S3 destinations cannot be saved.</p>{{end}}
+    <label>Endpoint <input name="endpoint" value="{{$f.Config.Endpoint}}" placeholder="s3.ap-southeast-1.amazonaws.com"></label>
+    <label>Region <input name="region" value="{{$f.Config.Region}}" placeholder="ap-southeast-1"></label>
+    <label>Bucket <input name="bucket" value="{{$f.Config.Bucket}}"></label>
+    <label>Prefix <input name="prefix" value="{{$f.Config.Prefix}}" placeholder="server-1"></label>
+    <label class="check"><input type="checkbox" name="path_style" value="1"{{if $f.Config.PathStyle}} checked{{end}}> Path-style addressing (MinIO)</label>
+    <label class="check"><input type="checkbox" name="tls" value="1"{{if $f.Config.TLS}} checked{{end}}> Use TLS</label>
+    <label>Access key <input name="access_key" autocomplete="off" placeholder="{{if $f.HasSecret}}•••••• (leave empty to keep){{end}}"></label>
+    <label>Secret key <input name="secret_key" type="password" autocomplete="new-password" placeholder="{{if $f.HasSecret}}•••••• (leave empty to keep){{end}}"></label>
+  </fieldset>
+  <div id="test-result"></div>
+  <div class="row">
+    <button class="primary">Save</button>
+    <button type="button" hx-post="/destinations/test" hx-target="#test-result" hx-disabled-elt="this">Test connection</button>
+  </div>
+  {{if not $f.ID}}<p class="muted">Saving a new destination runs the connection test first.</p>{{end}}
+</form>
+{{if $f.ID}}
+<section class="card">
+  <h2>Delete</h2>
+  {{if $f.Plans}}<p class="muted">Used by {{join $f.Plans ", "}}; remove it from those plans first.</p>
+  {{else}}<form method="post" action="/destinations/{{$f.ID}}/delete" class="row" data-expect="{{$f.Name}}" x-data="{typed: ''}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Type <code>{{$f.Name}}</code> to delete <input name="confirm" x-model="typed" autocomplete="off"></label>
+    <button class="danger" :disabled="typed !== $root.dataset.expect">Delete destination</button>
+  </form>
+  <p class="muted">Files stay in place; their catalog entries are marked orphaned.</p>{{end}}
+</section>
+{{end}}
+{{end}}

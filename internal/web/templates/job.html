@@ -1,0 +1,24 @@
+{{define "content"}}
+{{$j := .Data.Job}}
+<section class="card">
+  <p>{{template "status" $j.Status}} {{$j.Kind}} · {{if $j.PlanName}}plan {{$j.PlanName}}{{else}}ad hoc{{end}} · {{$j.Trigger}}</p>
+  <p class="muted">Queued {{time .Loc $j.QueuedAt}} · started {{time .Loc $j.StartedAt}} · finished {{time .Loc $j.FinishedAt}} · took {{duration $j.StartedAt $j.FinishedAt}}</p>
+  {{with $j.Error}}<p>{{.}}</p>{{end}}
+  {{if .Data.Live}}<form method="post" action="/jobs/{{$j.ID}}/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Cancel job</button></form>{{end}}
+</section>
+<section class="card scroll"><table>
+  <thead><tr><th>Database</th><th>Status</th><th>Size</th><th>Destinations</th><th>SHA-256</th><th>Error</th></tr></thead>
+  <tbody>
+  {{range .Data.Items}}<tr>
+    <td>{{.Database}}</td><td>{{template "status" .Status}}</td><td>{{if .Size}}{{bytes .Size}}{{end}}</td>
+    <td>{{range .Results}}<div>{{if .OK}}<span class="badge ok">ok</span>{{else}}<span class="badge bad">failed</span>{{end}} {{.Destination}}{{with .Error}} <span class="muted">{{.}}</span>{{end}}</div>{{end}}</td>
+    <td><code class="hash" title="{{.SHA256}}">{{.SHA256}}</code></td><td>{{.Error}}</td>
+  </tr>{{else}}<tr><td colspan="6" class="muted">Nothing yet.</td></tr>{{end}}
+  </tbody>
+</table></section>
+<section class="card">
+  <h2>Log</h2>
+  <pre class="log" {{if .Data.Live}}data-stream="/api/v1/jobs/{{$j.ID}}/log"{{end}}>{{.Data.Log}}</pre>
+  <p><a href="/api/v1/jobs/{{$j.ID}}/log">Full log as text</a></p>
+</section>
+{{end}}
