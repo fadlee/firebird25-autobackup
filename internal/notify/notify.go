@@ -119,9 +119,13 @@ func (n *Notifier) Notify(e Event) {
 			return
 		}
 	}
-	for _, t := range targets {
-		if err := n.Store.SetAlertState(sentKey(e.Type, e.PlanID, t), e.Plan, now); err != nil {
-			n.Log.Printf("alerts: %v", err)
+	// These records also feed the recent alerts of the dashboard, so routine
+	// successes are left out.
+	if slices.Contains(deduplicated, e.Type) || e.Type == JobRecovered {
+		for _, t := range targets {
+			if err := n.Store.SetAlertState(sentKey(e.Type, e.PlanID, t), e.Plan, now); err != nil {
+				n.Log.Printf("alerts: %v", err)
+			}
 		}
 	}
 	hooks, err := n.Store.Webhooks()

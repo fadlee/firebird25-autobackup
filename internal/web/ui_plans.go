@@ -77,6 +77,13 @@ func (s *Server) planForm(plan store.Plan) (planForm, error) {
 				c.Checked, c.Retention = true, pd.Retention
 			}
 		}
+		// Switching the rule in the form must not start from all zeros. Only
+		// the fields of the chosen mode are read back.
+		if d := retention.Default(); c.Retention.Mode == "simple" {
+			c.Retention.KeepAllDays, c.Retention.Daily, c.Retention.Weekly, c.Retention.Monthly = d.KeepAllDays, d.Daily, d.Weekly, d.Monthly
+		} else {
+			c.Retention.Days = 7
+		}
 		f.Destinations = append(f.Destinations, c)
 	}
 	return f, nil
