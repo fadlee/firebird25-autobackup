@@ -1,0 +1,13 @@
+{{define "login"}}<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}<title>Log in · fbbackup</title></head>
+<body class="center">
+<form class="card login" method="post" action="/login">
+  <h1>fbbackup</h1>
+  {{with .Error}}<p class="flash bad" role="alert">{{.}}</p>{{end}}
+  <label>Username <input name="username" autocomplete="username" required autofocus></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary">Log in</button>
+</form>
+</body>
+</html>{{end}}

@@ -1,0 +1,54 @@
+{{define "queue"}}<section class="card" id="queue" hx-get="/ui/queue" hx-trigger="every 3s" hx-swap="outerHTML">
+  <h2>Queue</h2>
+  {{if not (or .Data.Queue.Running .Data.Queue.Queued)}}<p class="muted">Nothing is running.</p>{{end}}
+  {{range .Data.Queue.Running}}<p><span class="badge run">running</span> <a href="/jobs/{{.ID}}">Job {{.ID}}</a> — {{.Kind}} {{.PlanName}} · started {{ago .StartedAt}}</p>{{end}}
+  {{range .Data.Queue.Queued}}<p><span class="badge muted">queued</span> <a href="/jobs/{{.ID}}">Job {{.ID}}</a> — {{.Kind}} {{.PlanName}}</p>{{end}}
+  <h3>Recent jobs</h3>
+  <table><tbody>
+  {{range .Data.Queue.Recent}}<tr><td><a href="/jobs/{{.ID}}">#{{.ID}}</a></td><td>{{.Kind}} {{.PlanName}}</td><td>{{template "status" .Status}}</td><td class="muted">{{time $.Loc .QueuedAt}}</td></tr>
+  {{else}}<tr><td class="muted">No jobs yet.</td></tr>{{end}}
+  </tbody></table>
+</section>{{end}}
+
+{{define "content"}}
+{{if .Data.Legacy}}<div class="flash warn row">
+  <span>{{.Data.Legacy}} legacy backups found in the local folder.</span>
+  <a class="button" href="/settings/legacy?destination={{.Data.LegacyDest}}">Import?</a>
+  <form method="post" action="/settings/legacy/dismiss"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Dismiss</button></form>
+</div>{{end}}
+<div class="grid">
+  {{template "queue" .}}
+  <section class="card">
+    <h2>Next runs</h2>
+    <table><tbody>
+    {{range .Data.Next}}<tr><td><a href="/plans/{{.Plan.ID}}">{{.Plan.Name}}</a></td><td>{{time .Loc .At}} <span class="muted">{{.Loc}}</span></td></tr>
+    {{else}}<tr><td class="muted">No enabled plan.</td></tr>{{end}}
+    </tbody></table>
+    <h2>Disk usage</h2>
+    <table><tbody>
+    {{range .Data.Disks}}<tr><td>{{.Name}}<br><span class="muted">{{.Path}}</span></td><td>{{bytes .Free}} free of {{bytes .Total}} {{if .Low}}<span class="badge bad">low</span>{{end}}</td></tr>
+    {{else}}<tr><td class="muted">No folder yet.</td></tr>{{end}}
+    </tbody></table>
+  </section>
+</div>
+<section class="card">
+  <h2>Databases</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Database</th><th>Health</th><th>Last successful backup</th></tr></thead>
+    <tbody>
+    {{range .Data.Databases}}<tr>
+      <td>{{.Name}}</td>
+      <td>{{if not .Plans}}<span class="badge warn">not in any plan</span>{{else if .Stale}}<span class="badge bad">stale</span>{{else if .Last}}<span class="badge ok">ok</span>{{else}}<span class="badge muted">no backup yet</span>{{end}}</td>
+      <td>{{range .Last}}<div>{{.Destination}}: {{time $.Loc .Time}} <span class="muted">({{ago .Time}})</span></div>{{else}}—{{end}}</td>
+    </tr>{{else}}<tr><td colspan="3" class="muted">No database found.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>Recent alerts</h2>
+  <table><tbody>
+  {{range .Data.Alerts}}<tr><td><code>{{.Event}}</code></td><td>{{.Plan}} {{.Target}}</td><td class="muted">{{time $.Loc .At}}</td></tr>
+  {{else}}<tr><td class="muted">No alerts.</td></tr>{{end}}
+  </tbody></table>
+</section>
+{{end}}

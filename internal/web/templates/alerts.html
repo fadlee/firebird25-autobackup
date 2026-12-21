@@ -1,0 +1,28 @@
+{{define "content"}}
+<p><a class="button primary" href="/alerts/new">New alert</a></p>
+<section class="card scroll"><table>
+  <thead><tr><th>Name</th><th>Kind</th><th>Events</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Hooks}}<tr>
+    <td><a href="/alerts/{{.ID}}">{{.Name}}</a> {{if not .Enabled}}<span class="badge muted">disabled</span>{{end}}</td>
+    <td>{{.Kind}}</td><td class="muted">{{join .Events ", "}}</td>
+    <td><div class="row">
+      <form method="post" action="/alerts/{{.ID}}/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Send test</button></form>
+      <a class="button" href="/alerts?webhook={{.ID}}">History</a>
+    </div></td>
+  </tr>{{else}}<tr><td colspan="4" class="muted">No alerts configured: failures are only visible here.</td></tr>{{end}}
+  </tbody>
+</table></section>
+<section class="card scroll">
+  <h2>Delivery history</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Alert</th><th>Event</th><th>Attempt</th><th>Result</th></tr></thead>
+    <tbody>
+    {{range .Data.Deliveries}}<tr>
+      <td>{{time $.Loc .SentAt}}</td><td>{{index $.Data.Names .WebhookID}}</td><td><code>{{.Event}}</code></td><td>{{.Attempt}}</td>
+      <td>{{if .Error}}<span class="badge bad">failed</span> {{.Error}}{{else}}<span class="badge ok">{{.StatusCode}}</span>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="5" class="muted">Nothing sent yet.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}

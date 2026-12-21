@@ -1,0 +1,17 @@
+{{define "content"}}
+<p><a class="button primary" href="/plans/new">New plan</a></p>
+<section class="card scroll"><table>
+  <thead><tr><th>Name</th><th>Databases</th><th>Schedule</th><th>Next run</th><th>Destinations</th><th>Verify</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data}}<tr>
+    <td><a href="/plans/{{.ID}}">{{.Name}}</a> {{if not .Enabled}}<span class="badge muted">disabled</span>{{end}}</td>
+    <td>{{if .All}}all{{else}}{{join .Databases ", "}}{{end}}</td>
+    <td><code>{{.Cron}}</code></td>
+    <td>{{time .Loc .Next}}</td>
+    <td>{{join .Targets ", "}}</td>
+    <td>{{.VerifyMode}}</td>
+    <td><form method="post" action="/plans/{{.ID}}/run"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Run now</button></form></td>
+  </tr>{{else}}<tr><td colspan="7" class="muted">No plans yet.</td></tr>{{end}}
+  </tbody>
+</table></section>
+{{end}}

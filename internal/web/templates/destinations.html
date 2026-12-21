@@ -1,0 +1,14 @@
+{{define "content"}}
+<p><a class="button primary" href="/destinations/new">New destination</a></p>
+<section class="card scroll"><table>
+  <thead><tr><th>Name</th><th>Kind</th><th>Location</th><th>Backups</th><th>Used by</th></tr></thead>
+  <tbody>
+  {{range .Data}}<tr>
+    <td><a href="/destinations/{{.ID}}">{{.Name}}</a></td><td>{{.Kind}}</td>
+    <td>{{if eq .Kind "local"}}{{.Config.Path}}{{else}}{{.Config.Endpoint}} / {{.Config.Bucket}}{{with .Config.Prefix}} / {{.}}{{end}}{{end}}</td>
+    <td>{{.Count}} <span class="muted">({{bytes .Size}})</span></td>
+    <td>{{join .Plans ", "}}</td>
+  </tr>{{end}}
+  </tbody>
+</table></section>
+{{end}}

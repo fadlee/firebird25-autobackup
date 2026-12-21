@@ -129,12 +129,17 @@ func (a *App) SavePlan(p *store.Plan) error {
 // PreviewRetention lists what the next run of the plan would delete at a
 // destination under the proposed policy. It deletes nothing.
 func (a *App) PreviewRetention(planID, destID int64, policy retention.Policy) ([]store.Backup, error) {
-	if err := policy.Validate(); err != nil {
-		return nil, invalid("%v", err)
-	}
 	plan, err := a.Store.Plan(planID)
 	if err != nil {
 		return nil, err
+	}
+	return a.PreviewFor(plan, destID, policy)
+}
+
+// PreviewFor is PreviewRetention for a plan as it is about to be saved.
+func (a *App) PreviewFor(plan store.Plan, destID int64, policy retention.Policy) ([]store.Backup, error) {
+	if err := policy.Validate(); err != nil {
+		return nil, invalid("%v", err)
 	}
 	loc := a.Engine.Location(&plan)
 	s, err := schedule.Parse(plan.Cron, loc)
@@ -156,9 +161,12 @@ func (a *App) PreviewRetention(planID, destID int64, policy retention.Policy) ([
 		if !slices.ContainsFunc(present, func(d discovery.Database) bool { return d.Name == db }) {
 			continue
 		}
-		rows, err := a.Store.Backups(store.BackupFilter{PlanID: planID, Database: db, DestinationID: destID})
+		rows, err := a.Store.Backups(store.BackupFilter{PlanID: plan.ID, Database: db, DestinationID: destID})
 		if err != nil {
 			return nil, err
+		}
+		if plan.ID == 0 {
+			continue
 		}
 		// Include the backup the next run will have added by then.
 		items := []retention.Item{{ID: -1, Time: next}}

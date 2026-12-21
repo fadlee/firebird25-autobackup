@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$f := .Data}}{{$in := $f.Input}}
+<form method="post" action="/alerts/{{if $f.ID}}{{$f.ID}}{{else}}new{{end}}" class="card" data-kind="{{$in.Kind}}" x-data="{kind: $el.dataset.kind}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if not $f.KeyReady}}<p class="flash warn">BACKUP_SECRET_KEY is not set, so alert secrets cannot be saved.</p>{{end}}
+  <label>Name <input name="name" value="{{$in.Name}}" required maxlength="100"></label>
+  {{if $f.ID}}<p>Kind: <strong>{{$in.Kind}}</strong></p><input type="hidden" name="kind" value="{{$in.Kind}}">
+  {{else}}<label>Kind <select name="kind" x-model="kind">{{range $f.Kinds}}<option value="{{.}}"{{if eq . $in.Kind}} selected{{end}}>{{.}}</option>{{end}}</select></label>{{end}}
+  <label x-show="kind === 'telegram' || kind === 'generic'"><span x-text="kind === 'telegram' ? 'Chat id' : 'URL'">Chat id or URL</span> <input name="url" value="{{$in.URL}}"></label>
+  <label><span x-text="kind === 'telegram' ? 'Bot token' : (kind === 'generic' ? 'Signing secret (HMAC-SHA256)' : 'Incoming webhook URL')">Secret</span>
+    <input name="secret" type="password" autocomplete="new-password" placeholder="{{if $f.HasSecret}}•••••• (leave empty to keep){{end}}"></label>
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{if $in.Enabled}} checked{{end}}> Enabled</label>
+  <fieldset><legend>Events</legend>
+    {{range $f.Events}}<label class="check"><input type="checkbox" name="events" value="{{.}}"{{if has $in.Events .}} checked{{end}}> <code>{{.}}</code></label>{{end}}
+  </fieldset>
+  <fieldset><legend>Only these plans (none = all)</legend>
+    {{range $f.Plans}}<label class="check"><input type="checkbox" name="plan_ids" value="{{.ID}}"{{if hasID $in.PlanIDs .ID}} checked{{end}}> {{.Name}}</label>{{end}}
+  </fieldset>
+  <label>Language <select name="language"><option value="">global setting</option>{{range $f.Languages}}<option value="{{.}}"{{if eq . $in.Language}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <button class="primary">Save</button>
+</form>
+{{if $f.ID}}
+<section class="card row">
+  <form method="post" action="/alerts/{{$f.ID}}/test"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Send test</button></form>
+  <form method="post" action="/alerts/{{$f.ID}}/delete"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Delete alert</button></form>
+</section>
+{{end}}
+{{end}}

@@ -107,6 +107,24 @@ func (s *Store) DeleteAlertState(key string) error {
 	return s.exec("DELETE FROM alert_state WHERE key=?", key)
 }
 
+// Alert is one alert that went out (or would have, with no webhook).
+type Alert struct {
+	Key  string
+	Plan string
+	At   time.Time
+}
+
+// RecentAlerts lists the newest dedup records.
+func (s *Store) RecentAlerts(prefix string, limit int) ([]Alert, error) {
+	return query(s, func(r scanner) (Alert, error) {
+		var a Alert
+		var t int64
+		err := r.Scan(&a.Key, &a.Plan, &t)
+		a.At = when(t)
+		return a, err
+	}, "SELECT key, state, sent_at FROM alert_state WHERE substr(key, 1, ?) = ? ORDER BY sent_at DESC, key LIMIT ?", len(prefix), prefix, limit)
+}
+
 // APIToken is a named token; only its hash is stored.
 type APIToken struct {
 	ID         int64     `json:"id"`

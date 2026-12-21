@@ -1,0 +1,20 @@
+{{define "content"}}
+{{$d := .Data}}
+{{if not $d.Files}}<p>No uncataloged backups were found.</p>
+{{else if not $d.Plans}}<p>No plan uses this destination; add it to a plan first.</p>
+{{else}}
+<form method="get" action="/settings/legacy" class="row">
+  <input type="hidden" name="destination" value="{{$d.Destination}}">
+  <label>Import into plan <select name="plan">{{range $d.Plans}}<option value="{{.ID}}"{{if eq .ID $d.Plan}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <button>Change</button>
+</form>
+<form method="post" action="/settings/legacy" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="destination" value="{{$d.Destination}}"><input type="hidden" name="plan" value="{{$d.Plan}}">
+  <p><strong>{{len $d.Files}}</strong> files. From then on the plan's retention applies to them.</p>
+  <div class="scroll"><table><thead><tr><th>File</th><th>Database</th><th>Date</th><th>Size</th></tr></thead><tbody>
+  {{range $d.Files}}<tr><td>{{.Key}}</td><td>{{.Database}}</td><td>{{time $.Loc .CreatedAt}}</td><td>{{bytes .Size}}</td></tr>{{end}}
+  </tbody></table></div>
+  <button class="primary">Import these backups</button>
+</form>
+{{end}}
+{{end}}

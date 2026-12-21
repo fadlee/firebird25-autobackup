@@ -44,6 +44,7 @@ func (s *Server) Public() http.Handler {
 		}
 		api.ServeHTTP(w, withIdentity(r, id))
 	})
+	s.ui(mux)
 	return secure(mux)
 }
 

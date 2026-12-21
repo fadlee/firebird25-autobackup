@@ -1,0 +1,46 @@
+{{define "content"}}
+{{$d := .Data}}
+<form method="get" action="/backups" class="row">
+  <label>Database <select name="database"><option value="">All</option>{{range $d.Databases}}<option{{if eq .Name $d.Filter.Database}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>Plan <select name="plan"><option value="">All</option><option value="-1"{{if eq $d.Filter.PlanID -1}} selected{{end}}>ad hoc</option>{{range $d.Plans}}<option value="{{.ID}}"{{if eq .ID $d.Filter.PlanID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>Destination <select name="destination"><option value="">All</option>{{range $d.Destinations}}<option value="{{.ID}}"{{if eq .ID $d.Filter.DestinationID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <button>Filter</button>
+</form>
+{{if $d.Truncated}}<p class="muted">Showing the newest 500.</p>{{end}}
+<section class="card scroll"><table>
+  <thead><tr><th>Created</th><th>Database</th><th>Destination</th><th>Plan</th><th>Size</th><th>State</th><th>Actions</th></tr></thead>
+  <tbody>
+  {{range $d.Rows}}<tr>
+    <td>{{time $.Loc .CreatedAt}}<div class="muted">{{base .Key}}</div></td>
+    <td>{{.Database}}</td>
+    <td>{{.Destination}}{{if .Gone}} <span class="badge warn">orphaned</span>{{end}}</td>
+    <td>{{if .Plan}}{{.Plan}}{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{bytes .Size}}</td>
+    <td>
+      {{if eq .VerifyStatus "ok"}}<span class="badge ok" title="{{time $.Loc .VerifiedAt}}">verified</span>{{end}}
+      {{if eq .VerifyStatus "failed"}}<span class="badge bad" title="{{.VerifyError}}">verify failed</span>{{end}}
+      {{if .KeepForever}}<span class="badge run">kept forever</span>{{end}}
+      {{if .Imported}}<span class="badge muted">imported</span>{{end}}
+    </td>
+    <td>
+      {{if not .Gone}}<div class="row">
+        <a class="button" href="/api/v1/backups/{{.ID}}/download">Download</a>
+        <form method="post" action="/backups/{{.ID}}/keep"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="keep" value="{{if .KeepForever}}0{{else}}1{{end}}"><button>{{if .KeepForever}}Unpin{{else}}Keep forever{{end}}</button></form>
+        <form method="post" action="/backups/{{.ID}}/verify"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Verify</button></form>
+      </div>{{end}}
+      <details><summary>Copy restore command</summary>
+        <textarea id="restore-{{.ID}}" readonly rows="3">{{.Restore}}</textarea>
+        <button type="button" data-copy="restore-{{.ID}}">Copy</button>
+      </details>
+      {{if not .Gone}}<details><summary>Delete</summary>
+        <form method="post" action="/backups/{{.ID}}/delete" class="row" data-expect="{{.Database}}" x-data="{typed: ''}">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <label>Type <code>{{.Database}}</code> <input name="confirm" x-model="typed" autocomplete="off"></label>
+          <button class="danger" :disabled="typed !== $root.dataset.expect">Delete</button>
+        </form>
+      </details>{{end}}
+    </td>
+  </tr>{{else}}<tr><td colspan="7" class="muted">No backups.</td></tr>{{end}}
+  </tbody>
+</table></section>
+{{end}}
