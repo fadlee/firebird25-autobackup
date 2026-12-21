@@ -91,7 +91,7 @@ Env holds only what must not be editable from the UI, plus first-boot seeds.
 | `BACKUP_API_TOKEN` | — | Legacy static token, still accepted. New tokens are created in the UI. |
 | `BACKUP_SECRET_KEY` | — | 32-byte key (base64 or hex) that encrypts stored secrets. Without it, S3 destinations and webhook secrets cannot be saved. |
 | `BACKUP_UI_ENABLED` | `true` | `false` keeps the scheduler running without HTTP. |
-| `BACKUP_UI_PORT` | `8080` | HTTP port. `BACKUP_API_PORT` is accepted as an alias. |
+| `BACKUP_UI_PORT` | `80` | HTTP port. `BACKUP_API_PORT` is accepted as an alias. |
 | `BACKUP_STATE_DIR` | `/firebird/backup-admin` | SQLite database, staging folder, socket. |
 | `BACKUP_TRUSTED_PROXY` | — | CIDR whose `X-Forwarded-For`/`-Proto` headers are trusted (for rate limiting and the `Secure` cookie flag). |
 | `BACKUP_CRON`, `BACKUP_DATABASES`, `BACKUP_RETENTION_DAYS`, `BACKUP_USER`, `BACKUP_PASSWORD`, `BACKUP_ROLE`, `TZ` | as today | First-boot seed only (see Migration). Ignored afterwards, with a log warning. `BACKUP_USER`/`BACKUP_PASSWORD`/`BACKUP_ROLE` also remain the Firebird credential override (see Firebird credentials). |

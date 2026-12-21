@@ -27,7 +27,7 @@ RUN chmod +x /usr/local/bin/fbbackup /usr/local/bin/docker-entrypoint-wrapper.sh
     # Inside the existing /firebird volume, so no extra volume is needed.
     && mkdir -p /firebird/backups
 
-EXPOSE 8080
+EXPOSE 80
 
 # Declaring ENTRYPOINT clears the CMD inherited from the base image, and the
 # upstream entrypoint ends with `fbkill; $@`: without CMD fbguard would not be

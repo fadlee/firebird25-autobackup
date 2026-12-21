@@ -75,7 +75,7 @@ func Load(getenv func(string) string) Config {
 		APIToken:   getenv("BACKUP_API_TOKEN"),
 		SecretKey:  getenv("BACKUP_SECRET_KEY"),
 		UIEnabled:  !strings.EqualFold(getenv("BACKUP_UI_ENABLED"), "false"),
-		UIPort:     first("8080", "BACKUP_UI_PORT", "BACKUP_API_PORT"),
+		UIPort:     first("80", "BACKUP_UI_PORT", "BACKUP_API_PORT"),
 		StateDir:   first("/firebird/backup-admin", "BACKUP_STATE_DIR"),
 
 		DataDir:      first("/firebird/data", "FB_DATA_DIR"),

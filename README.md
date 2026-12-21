@@ -17,7 +17,7 @@ Set the passwords in `docker-compose.yml`, then:
 docker compose up -d --build
 ```
 
-Open `http://localhost:8080/` and log in. On first start a plan named
+Open `http://localhost/` and log in. On first start a plan named
 `default` backs up every `*.fdb` and `*.BJDB` in `/firebird/data` each day at
 02:00 to `/firebird/backups`.
 
@@ -32,7 +32,7 @@ All variables of the jacobalberty image (`ISC_PASSWORD`, `FIREBIRD_DATABASE`,
 | `BACKUP_UI_USER` | `admin` | UI user name. |
 | `BACKUP_API_TOKEN` | (empty) | Bearer token for the API. More tokens can be created in Settings. |
 | `BACKUP_UI_ENABLED` | `true` | `false` runs only the scheduler; no port is opened. |
-| `BACKUP_UI_PORT` | `8080` | Port inside the container. |
+| `BACKUP_UI_PORT` | `80` | Port inside the container. |
 | `BACKUP_SECRET_KEY` | (empty) | 32 bytes as base64 or hex (`openssl rand -base64 32`). Required to store S3 keys and webhook secrets. Keep a copy: with another key the stored secrets cannot be read and must be entered again. |
 | `BACKUP_TRUSTED_PROXY` | (empty) | IP or CIDR of your reverse proxy, see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `BACKUP_STATE_DIR` | `/firebird/backup-admin` | Catalog database, job logs and staging files. |
@@ -125,8 +125,8 @@ Exit codes: `0` success, `1` failed, `2` partial, `75` skipped or locked.
 JSON under `/api/v1`, with `Authorization: Bearer <token>` or Basic auth.
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost:8080/api/v1/plans/1/run
-curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/jobs/1
+curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost/api/v1/plans/1/run
+curl -H "Authorization: Bearer $TOKEN" http://localhost/api/v1/jobs/1
 ```
 
 - `GET /health` (no auth), `GET /databases`, `GET /audit`
@@ -222,6 +222,8 @@ Breaking changes:
   `docker logs` after upgrading.
 - The web UI is now on by default. It is reachable only if you publish the port.
 - The `/api/*` endpoints are replaced by `/api/v1/*`.
+- The default web port is now 80 (1.x and 2.0.0 used 8080). Publish port 80,
+  for example `127.0.0.1:8080:80`, or set `BACKUP_UI_PORT=8080`.
 - `backup.sh`, cron and `/var/log/firebird-backup.log` are gone; use
   `fbbackup run`, the Jobs page and `docker logs`.
 - `BACKUP_CRON`, `BACKUP_RETENTION_DAYS` and `BACKUP_DATABASES` only seed the

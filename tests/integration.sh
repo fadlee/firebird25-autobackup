@@ -94,13 +94,13 @@ has_database() { [ "$(api GET /databases | json "any(x['name']=='$1' for x in d)
 start_app() {
     local image=$1 name=$2 volume=$3
     shift 3
-    docker run -d --name "$name" --network "$NET" -p 127.0.0.1::8080 -v "$volume:/firebird" \
+    docker run -d --name "$name" --network "$NET" -p 127.0.0.1::80 -v "$volume:/firebird" \
         -e ISC_PASSWORD="$FBPW" -e FIREBIRD_DATABASE=sales.fdb -e TZ=Asia/Jakarta "$@" "$image" >/dev/null
 }
 
 # Docker picks a new host port on every start.
 connect() {
-    BASE="http://$(hostport "$APP" 8080)"
+    BASE="http://$(hostport "$APP" 80)"
     waitfor 120 "the web server" curl -sf "$BASE/api/v1/health"
     waitfor 120 "sales.fdb" has_database sales.fdb
 }
