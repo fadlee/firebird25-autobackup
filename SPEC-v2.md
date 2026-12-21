@@ -555,10 +555,10 @@ Release:
 12. `docker exec … fbbackup run --plan default` works with the server up and
     with it down, never running two gbak at once.
 
-## Open questions
+## Resolved questions
 
-- Default for `backup.stale`: is "2 × interval, minimum 26 h" right for every
-  plan, or should it be set per plan in the UI?
-- Should the staging folder default move outside `/firebird` (for example a
-  separate volume) for databases close to the disk size?
-- Alert language: one global setting, or per webhook (as written above)?
+- `backup.stale`: the default is 2 × the plan's interval, minimum 26 h; a plan
+  may set its own number of hours.
+- The staging folder defaults to `$BACKUP_STATE_DIR/staging`, inside the
+  `/firebird` volume, and can be changed in Settings.
+- Alert language: a global setting, with an optional override per webhook.
