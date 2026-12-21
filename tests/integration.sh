@@ -345,7 +345,18 @@ old_up() {
     echo 'quit;' | docker exec -i "$OLD" /usr/local/firebird/bin/isql -q -user SYSDBA -password "$FBPW" localhost:/firebird/data/sales.fdb
 }
 waitfor 120 "Firebird in the old image" old_up
-docker exec "$OLD" /usr/local/bin/backup.sh
+# The v1 script runs right after Firebird first accepts a connection; retry
+# while the old image finishes starting, and show gbak's log when it keeps failing.
+old_backup() {
+    local try
+    for try in 1 2 3 4 5 6; do
+        docker exec "$OLD" /usr/local/bin/backup.sh && return 0
+        docker exec "$OLD" sh -c 'tail -n 20 /firebird/backups/*.log' >&2 || true
+        sleep 5
+    done
+    die "the old image could not back up"
+}
+old_backup
 legacy() { docker exec "$1" sh -c 'cd /firebird/backups && find . -type f -name "sales_*" | sort | xargs sha256sum'; }
 BEFORE=$(legacy "$OLD")
 [ -n "$BEFORE" ] || die "the old image made no backup"
@@ -373,7 +384,7 @@ step "rollback to the old image"
 docker rm -f "$APP" >/dev/null
 start_app "$OLD_IMAGE" "$OLD" "$UPVOL" -e BACKUP_RETENTION_DAYS=30
 waitfor 120 "Firebird in the old image" old_up
-docker exec "$OLD" /usr/local/bin/backup.sh
+old_backup
 AFTER=$(legacy "$OLD")
 while read -r line; do
     grep -qF "$line" <<<"$AFTER" || die "a legacy file is gone after the rollback: $line"
