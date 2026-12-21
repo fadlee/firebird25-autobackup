@@ -182,6 +182,9 @@ func runJob(ctx context.Context, a *app.App, req engine.Request, stdout io.Write
 		if err != nil {
 			return fail(err)
 		}
+		if err := a.Store.Audit(store.AuditEntry{Actor: "cli", Action: "job.run", Details: fmt.Sprintf("job %d (%s), server down", j.ID, j.Kind)}); err != nil {
+			return fail(err)
+		}
 		return report(a, j, stdout)
 	}
 	if err != nil {
