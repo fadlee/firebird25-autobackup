@@ -17,7 +17,7 @@ Set the passwords in `docker-compose.yml`, then:
 docker compose up -d --build
 ```
 
-Open `http://localhost/` and log in. On first start a plan named
+Open `http://localhost:8080/` and log in. On first start a plan named
 `default` backs up every `*.fdb` and `*.BJDB` in `/firebird/data` each day at
 02:00 to `/firebird/backups`.
 
@@ -125,8 +125,8 @@ Exit codes: `0` success, `1` failed, `2` partial, `75` skipped or locked.
 JSON under `/api/v1`, with `Authorization: Bearer <token>` or Basic auth.
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost/api/v1/plans/1/run
-curl -H "Authorization: Bearer $TOKEN" http://localhost/api/v1/jobs/1
+curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost:8080/api/v1/plans/1/run
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/jobs/1
 ```
 
 - `GET /health` (no auth), `GET /databases`, `GET /audit`
