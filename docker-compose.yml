@@ -9,7 +9,7 @@ services:
       - "3050:3050"
       - "127.0.0.1:8080:80" # web UI; reach it over VPN or a TLS reverse proxy
     environment:
-      ISC_PASSWORD: "change-me-strong-password" # as with the jacobalberty image
+      ISC_PASSWORD: "change-me-strong-password" # as with the base image
       FIREBIRD_DATABASE: "mydb.fdb" # optional
       TZ: "Asia/Jakarta"
 

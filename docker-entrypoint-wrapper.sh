@@ -44,9 +44,9 @@ stop_supervisor() {
     fi
 }
 
-# The upstream entrypoint runs fbguard as an ordinary child (no exec) and traps
-# nothing, so SIGTERM sent to it never reaches Firebird. This wrapper stops
-# fbbackup first, then fbguard, which shuts fbserver down cleanly.
+# The base entrypoint execs into fbguard, so SIGTERM sent to it reaches the
+# guardian. This wrapper stops fbbackup first, then fbguard, which shuts
+# fbserver down cleanly.
 _term() {
     log "Termination signal received, stopping fbbackup and Firebird..."
     STOPPING=1
@@ -54,7 +54,6 @@ _term() {
     if [ -n "$FB_PID" ]; then
         kill -TERM "$FB_PID" 2>/dev/null || true
     fi
-    pkill -TERM -x fbguard 2>/dev/null || true
 }
 trap _term SIGTERM SIGINT
 
@@ -101,11 +100,11 @@ while true; do
     kill -0 "$FB_PID" 2>/dev/null || break
 done
 
-# fbguard/fbserver may still be running as orphans; wait up to 60 s. docker
-# stop allows 10 s by default: raise it with stop_grace_period (compose) or
-# docker stop -t.
+# fbserver may still be running as an orphan after fbguard exits; wait up to
+# 60 s. The base image has no pgrep, hence /proc. docker stop allows 10 s by
+# default: raise it with stop_grace_period (compose) or docker stop -t.
 for _ in $(seq 1 120); do
-    pgrep -x fbserver >/dev/null || pgrep -x fbguard >/dev/null || break
+    grep -qxE 'fbguard|fbserver' /proc/[0-9]*/comm 2>/dev/null || break
     sleep 0.5
 done
 

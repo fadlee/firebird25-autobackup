@@ -104,7 +104,7 @@ is enabled.
 ```
 docker-entrypoint-wrapper.sh (PID 1, bash, trimmed)
 ├── fbbackup serve       restarted with backoff (1 s → 60 s) if it exits
-└── jacobalberty docker-entrypoint.sh → fbguard → fbserver
+└── base docker-entrypoint.sh → fbguard → fbserver
 ```
 
 The wrapper keeps its current responsibilities: completing a partial legacy
