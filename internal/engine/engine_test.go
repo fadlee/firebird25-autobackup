@@ -507,3 +507,66 @@ func TestRecoverInterrupted(t *testing.T) {
 	}
 	f.noStaging()
 }
+
+func TestRemovedDatabaseBecomesStale(t *testing.T) {
+	f := newFixture(t)
+	f.db("one.fdb", "two.fdb")
+	p := f.plan("default", keepOne(), "one.fdb", "two.fdb")
+	f.run(Request{PlanID: p.ID})
+	os.Remove(f.dir + "/data/two.fdb")
+
+	now := time.Now()
+	f.e.Now = func() time.Time { return now.Add(47 * time.Hour) }
+	f.e.CheckStale()
+	if got := f.sink.types(); len(got) != 0 {
+		t.Fatal("stale before the threshold", got)
+	}
+	f.e.Now = func() time.Time { return now.Add(49 * time.Hour) }
+	if _, stale := f.e.Stale(p, "two.fdb"); !stale {
+		t.Fatal("not stale")
+	}
+	j := f.run(Request{PlanID: p.ID})
+	if j.Status != store.Partial {
+		t.Fatal(j.Status)
+	}
+	f.e.CheckStale()
+	stale := 0
+	for _, e := range f.sink.events {
+		if e.Type == notify.BackupStale {
+			stale++
+			if e.Databases[0].Name != "two.fdb" {
+				t.Fatal(e.Databases)
+			}
+		}
+	}
+	if stale != 1 {
+		t.Fatal(f.sink.types())
+	}
+}
+
+func TestSchedulerWeeklyVerify(t *testing.T) {
+	f := newFixture(t)
+	f.db("one.fdb")
+	f.e.Store.SetSetting(SetTimezone, "UTC")
+	p := f.plan("default", retention.Default())
+	p.VerifyMode = "weekly"
+	f.e.Store.SavePlan(&p)
+	f.run(Request{PlanID: p.ID})
+	// 2026-03-01 is a Sunday; verification runs at 04:00.
+	at := func(hour, min int) {
+		f.e.Now = func() time.Time { return time.Date(2026, 3, 1, hour, min, 0, 0, time.UTC) }
+	}
+	at(3, 59)
+	f.e.Tick()
+	at(4, 0)
+	f.e.Tick()
+	if err := f.e.runNext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := f.e.Store.Backups(store.BackupFilter{})
+	jobs, _ := f.e.Store.Jobs(store.JobFilter{Kind: store.KindVerify})
+	if len(jobs) != 1 || jobs[0].Trigger != "schedule" || jobs[0].Status != store.Succeeded || rows[0].VerifyStatus != "ok" {
+		t.Fatal(jobs, rows)
+	}
+	f.noStaging()
+}

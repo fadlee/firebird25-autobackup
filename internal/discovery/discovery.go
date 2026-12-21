@@ -16,7 +16,7 @@ type Database struct {
 	ModTime time.Time `json:"mod_time"`
 }
 
-// IsDatabase applies the same name rule as backup.sh.
+// IsDatabase applies the same name rule as the v1 script.
 func IsDatabase(name string) bool {
 	return strings.HasSuffix(name, ".fdb") || strings.HasSuffix(name, ".BJDB")
 }

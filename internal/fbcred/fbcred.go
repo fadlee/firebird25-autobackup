@@ -1,5 +1,5 @@
 // Package fbcred resolves the Firebird credentials used by gbak, in the same
-// order as the former backup.sh. It never runs a shell.
+// order as the former v1 script. It never runs a shell.
 package fbcred
 
 import (

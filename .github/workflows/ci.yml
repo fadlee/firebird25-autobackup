@@ -17,25 +17,41 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.22"
+          go-version-file: go.mod
 
-      - name: Run Go Unit Tests
+      - name: Go format and vet
         run: |
-          cd cmd/admin-api
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./...
-          go test -race -v ./...
 
-      - name: Validate Shell Scripts Syntax
+      - name: Go unit tests
+        run: go test -race ./...
+
+      - name: Shell scripts
         run: |
-          bash -n backup.sh
           bash -n docker-entrypoint-wrapper.sh
+          bash -n tests/integration.sh
+          shellcheck -S warning docker-entrypoint-wrapper.sh tests/integration.sh
 
-      - name: Run Shell Script Tests
-        run: bash tests/backup_test.sh
+  integration:
+    name: Integration (Firebird 2.5 + RustFS)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: ShellCheck
-        run: shellcheck -S warning backup.sh docker-entrypoint-wrapper.sh tests/backup_test.sh
+      # The upgrade test pulls the last 1.x release.
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Test Docker Build
-        run: |
-          docker build -t firebird25-autobackup:ci-test .
+      - name: Build the image and run the end-to-end test
+        run: tests/integration.sh

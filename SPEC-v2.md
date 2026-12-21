@@ -38,7 +38,7 @@ Settled in the design interview (2026-12-21):
 | 9 | Process model | The bash wrapper stays PID 1, trimmed (no cron, no env file). It starts `fbbackup` and restarts it on crash. CLI in the same binary. `BACKUP_API_ENABLED` removed; `BACKUP_UI_ENABLED=false` turns off only HTTP. |
 | 10 | Restore | Phase 2: restore to a new file only, never over the live database. Copying to another server is by download. Phase 1 offers "copy restore command". |
 | 11 | UI | Go `html/template` + htmx + Alpine.js, vendored (no CDN, no Node). Separate JSON API for automation. English UI, configurable alert language. No `/metrics`. |
-| 12 | Migration and quality | Seed a default plan from legacy env. Legacy files are imported only on request. Tag the bash version for rollback. Unit + integration tests (Firebird 2.5 + MinIO) in CI. Job history and audit kept 90 days. Binary `fbbackup`, image name unchanged. |
+| 12 | Migration and quality | Seed a default plan from legacy env. Legacy files are imported only on request. Tag the bash version for rollback. Unit + integration tests (Firebird 2.5 + RustFS) in CI. Job history and audit kept 90 days. Binary `fbbackup`, image name unchanged. |
 
 ## Scope
 
@@ -511,7 +511,7 @@ Release:
   `SYSDBA.password` parsing (plain and `%q` forms); AES-GCM round trip and
   wrong-key failure; HMAC signature; dedup and "recovered" logic; path
   validation; job status derivation (succeeded/partial/failed).
-- **Integration (CI, GitHub Actions):** the built image + a MinIO service
+- **Integration (CI, GitHub Actions):** the built image + a RustFS
   container. Create a test database, then:
   - run a plan to local + S3;
   - check both copies and their checksums;

@@ -78,3 +78,12 @@ func TestWebhookNeedsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestS3DestinationNeedsKey(t *testing.T) {
+	a, _ := newApp(t, nil)
+	_, err := a.SaveDestination(context.Background(), DestinationInput{Name: "s3", Kind: "s3", AccessKey: "a", SecretKey: "b",
+		Config: store.DestConfig{Endpoint: "127.0.0.1:1", Bucket: "x"}})
+	if err == nil || !strings.Contains(err.Error(), "BACKUP_SECRET_KEY") {
+		t.Fatal(err)
+	}
+}
