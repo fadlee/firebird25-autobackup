@@ -7,8 +7,9 @@ Dokumentasi pengguna: [README.md](README.md).
 
 - Phase 1 **selesai** (M1–M7) di branch `feat/fbbackup`; commit kode terakhir
   `b5d6540`.
-- **Sudah di-push** ke `origin/feat/fbbackup`. Belum ada PR, jadi CI belum jalan
-  (CI hanya jalan untuk `main` dan PR ke `main`).
+- **Draft PR:** https://github.com/fadlee/firebird25-autobackup/pull/1. Run CI
+  pertama gagal karena race di `Engine.Cancel`, sudah diperbaiki; cek hasil run
+  terbaru dengan `gh pr checks 1`.
 - Branch dibuat dari `docs/spec-v2`, jadi juga membawa `962782d` (fix admin API
   lama) dan `e6f44cf` (spec), yang belum ada di `main`.
 - `go vet` dan `go test -race ./...` lulus; `tests/integration.sh` lulus penuh
@@ -17,8 +18,7 @@ Dokumentasi pengguna: [README.md](README.md).
 
 ## Menunggu keputusan pemilik repo
 
-1. Buka draft PR ke `main` supaya CI jalan di amd64? Belum diminta; jangan
-   tag atau buat PR tanpa diminta.
+1. PR masih draft; menandainya siap review atau merge diputuskan pemilik repo.
 2. **Sebelum merge:** tag `v1.x` terakhir (git dan registry) dari commit bash
    yang memuat `962782d`, untuk rollback. Belum ada tag yang memuatnya
    (`v1.4.5` tidak).

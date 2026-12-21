@@ -570,3 +570,35 @@ func TestSchedulerWeeklyVerify(t *testing.T) {
 	}
 	f.noStaging()
 }
+
+// cancelOnFinish tries to cancel a job from the moment its result is recorded,
+// while the engine is still wrapping it up.
+type cancelOnFinish struct {
+	*sink
+	e   *Engine
+	err error
+}
+
+func (c *cancelOnFinish) JobFinished(j store.Job, _ []store.JobItem) { c.err = c.e.Cancel(j.ID) }
+
+func TestCancelAfterTheResultIsRecorded(t *testing.T) {
+	f := newFixture(t)
+	f.db("one.fdb")
+	p := f.plan("default", keepOne())
+	c := &cancelOnFinish{sink: f.sink, e: f.e}
+	f.e.Sink = c
+	// Through the queue, as the server does; RunNow cannot be cancelled at all.
+	queued, err := f.e.Enqueue(Request{PlanID: p.ID, Trigger: "manual"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.runNext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := f.e.Store.Job(queued.ID); j.Status != store.Succeeded {
+		t.Fatal(j.Status, j.Error)
+	}
+	if c.err == nil {
+		t.Fatal("cancelling a finished job")
+	}
+}
